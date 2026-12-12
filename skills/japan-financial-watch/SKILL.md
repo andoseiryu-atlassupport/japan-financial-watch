@@ -50,7 +50,9 @@ Use `japan_finance_watchlist` on the read-only [MCP server](https://x402-boj-mac
 
 Only after approval of the exact plan and total, run `npm exec -- japan-finance-buy --quote-file plan.json --buy --plan-id APPROVED_ID --max-spend-usdc APPROVED_TOTAL` with the local wallet. Charges settle separately. Retain the plan and encrypted state. On uncertain delivery repeat with `--resume` to reuse existing signatures. Check which codes remain unsent before continuing the same approved purchase. Reuse completed reports. Cite EDINET links from `comparisonRows` and the full reports. Compare only matching periods and distinguish corrections from year-over-year changes.
 
-## Check Japanese earnings, GDP or CPI
+## Check Japanese earnings, guidance, a filing or an economic release
+
+For year-over-year earnings growth, check `changePercentAvailable` for the exact metric. The returned rate uses the two yen amounts shown on the cited page. To compare annual guidance revisions, check `matches` and the fiscal years before approving the batch. The single batch price covers only the matching revisions. For one EDINET report, check the filing ID and reporting period. Each of these requests can use the direct buyer when the quote includes `directCheckout`.
 
 Connect to `https://x402-boj-macro-snapshot.vercel.app/mcp` over Streamable HTTP. Call `japan_finance_sample` with product `japan-ir-evidence` or `japan-stat-release-diff`. The example is historical. Use the `nextSteps` arguments for a free `japan_finance_status` call, or specify your own code and question or series. Keep queries public. When coverage matches, include the returned `releaseId` in `japan_finance_quote`.
 

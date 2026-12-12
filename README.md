@@ -67,7 +67,18 @@ npm exec -- japan-finance-buy --quote-file plan.json --buy --plan-id "$APPROVED_
 
 The buyer checks all unpaid quotes first. Each filing settles separately. A later failure can leave earlier purchases complete. Keep the same wallet, plan and private state directory. Repeat the approved command with `--resume` to recover pending payments using their original signatures. Review `unsentCodes` before running the approved command again without `--resume`. Completed releases are reused. The final JSON contains each report and its transaction. For matching periods and comparison types, `comparisonRows` gives one row per issuer and common metric, with yen amounts, changes and source links.
 
-## Buy an earnings answer or economic release comparison
+## Buy a single report from an approved quote
+
+The direct buyer accepts MCP quotes for earnings PDF answers, economic release comparisons, single EDINET reports and guidance revisions for one company or a batch. These examples check live coverage and price for free.
+
+```sh
+npm exec -- japan-finance-buy --product japan-ir-evidence --code 7203 --question "What was the YoY percentage change in consolidated operating income?"
+npm exec -- japan-finance-buy --product disclosure-diff --code 7203 --kind interim
+npm exec -- japan-finance-buy --product japan-guidance-revision --code 6902
+npm exec -- japan-finance-buy --product japan-guidance-revision-batch --codes 6758,6902,7203,7267,9432
+```
+
+Check `changePercentAvailable` for the requested metric before asking for a percentage change. The rate is calculated from the cited yen amounts and requires a positive prior year. For a batch, review `matches` against `requestedCodes`. The one price covers the displayed revisions. For an EDINET watchlist, follow the separate plan instructions above.
 
 Use a saved MCP quote or redirect the JSON from a free `japan-finance-buy` command to `quote.json`. Recheck it for free with `npm exec -- japan-finance-buy --quote-file quote.json`. The buyer contacts the seller directly. Inspect the exact question or series, release ID, price, network and recipient. Queries appear in URLs and must be public information.
 
@@ -77,7 +88,7 @@ Only after approval for that purchase, configure `X402_BUYER_PRIVATE_KEY` throug
 npm exec -- japan-finance-buy --quote-file quote.json --buy --release-id "$APPROVED_RELEASE_ID" --max-spend-usdc "$APPROVED_LIMIT"
 ```
 
-The buyer verifies the live quote before a new signature. It saves encrypted purchase state under `~/.x402-japan-finance` by default. Keep the same private `X402_BUYER_STATE_DIR` for each wallet. A repeated purchase returns the saved report. If delivery is uncertain, preserve the quote and state, and repeat the same command with `--resume` to reuse the original signature. Never sign a replacement while settlement is uncertain.
+The buyer verifies the live quote before a new signature. It passes the seller's public Bazaar declaration to the x402 SDK. The payment includes the public request URL. It saves encrypted purchase state under `~/.x402-japan-finance` by default. Keep the same private `X402_BUYER_STATE_DIR` for each wallet. A repeated purchase returns the saved report. If delivery is uncertain, preserve the quote and state, and repeat the same command with `--resume` to reuse the original signature. Never sign a replacement while settlement is uncertain.
 
 ## Use MCP over stdio
 

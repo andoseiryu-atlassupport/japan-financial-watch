@@ -34,7 +34,7 @@ const fields = {
   kind: { type: "string", enum: filingKinds, description: "EDINET filing only. Omit for latest of either kind." },
   period: { type: "string", pattern: periodPattern.source, description: "Earnings period end YYYY-MM, default latest." },
   question: { type: "string", minLength: 1, maxLength: 280, description:
-    "Required for earnings PDFs. Ask about revenue, operating income or capex in Japanese or English. Sent in the seller URL. Omit private information." },
+    "For earnings PDFs, ask about revenue, operating income, capex or a YoY change in Japanese or English. Questions are public URL parameters." },
   series: { type: "string", enum: series, description: "Economic release only. Defaults to cpi-core-yoy." },
 };
 
@@ -48,8 +48,8 @@ function tool(action, description, products, additional = {}) {
 }
 
 const tools = [
-  tool("sample", "Preview a fixed example for free. For Japan earnings PDFs (日本株の決算資料), GDP or CPI, follow nextSteps to check current coverage.", reports),
-  tool("status", "Check JGB yields, bond auctions, FX reserves, earnings PDFs (日本株の決算資料), EDINET financials, annual guidance revisions, GDP, CPI and labour releases for free. Returns coverage, price and a pinned release. Only earnings PDFs use question.", [...reports, filing], fields),
+  tool("sample", "Show a free historical example of the response and citations for a supported product. Use this to inspect JSON fields before choosing a report. For Japan earnings PDFs, GDP and CPI, nextSteps links to current coverage.", reports),
+  tool("status", "Check current coverage for Japan earnings PDFs (日本株の決算資料), sales or operating income YoY, EDINET filings, corporate guidance revisions, JGB yields, bond auctions, FX reserves, GDP, CPI or labour statistics. Returns release ID, price and available evidence for free. Use watchlist for several EDINET issuers.", [...reports, filing], fields),
   tool("quote", "Get unsigned x402 terms and a spending cap for a separate wallet. Also checks Japan bank holidays, domestic JPY T+N dates and month-end calendars. Supply the expected releaseId from status or a filing plan to reject data changes. Read only. Payment requires buyer approval.", [...reports, filing, ...calendars], {
     ...fields,
     date: { type: "string", pattern: datePattern.source, description: "Bank calendars only. Defaults to today in Tokyo." },
@@ -76,7 +76,7 @@ function validate(input, condition) {
   if (!condition) throw new InputError(input);
 }
 
-function queryFor(action, args) {
+export function queryFor(action, args) {
   const { product, code, period = "latest", question, date, releaseId } = args;
   const calendar = calendars.includes(product);
   validate("Unknown product", reports.includes(product) || (action !== "sample" && product === filing) || (action === "quote" && calendar));
@@ -297,7 +297,7 @@ async function lookup(action, args, request) {
     atomic({ amount: regularPriceUSDC, currency: "USDC", network });
     result.priceTrial = { endsAt, regularPriceUSDC };
   }
-  if (args.product === ir || args.product === stats) {
+  if ([ir, stats, filing, guidance, batch].includes(args.product)) {
     result.directCheckout = {
       packageUrl: origin + "/japan-financial-watch.tgz", command: "japan-finance-buy",
       quoteInput: "Save structuredContent as quote.json and pass --quote-file quote.json for a free recheck.",
@@ -338,7 +338,7 @@ export function createSession(request = fetch, { stateless = false } = {}) {
       return reply({
         protocolVersion: versions.includes(params.protocolVersion) ? params.protocolVersion : versions[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.3.0" },
+        serverInfo: { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.4.0" },
         instructions: "Read-only Japan financial data previews and unsigned quotes. Never provide credentials or payment signatures.",
       });
     }
