@@ -1,6 +1,6 @@
 ---
 name: japan-financial-watch
-description: Monitor Japan's government bond yields and auction calendar, monthly FX reserves, TONA and bank month-end dates. Check releases for free and make buyer-authorized x402 purchases in Base USDC. 日本国債の利回り・入札予定、外貨準備高、銀行の月末営業日。
+description: Check Japanese earnings PDFs, GDP and CPI revisions, JGB yields and auctions, FX reserves, TONA and bank month-end dates. Get free MCP quotes and make buyer-authorized x402 purchases in Base USDC. 日本株の決算資料、経済指標の前回公表との差、日本国債の利回り・入札予定、外貨準備高、銀行の月末営業日。
 ---
 
 # Monitor Japanese financial releases
@@ -35,7 +35,13 @@ Read the JSON result before proceeding.
 - `below_threshold`, `no_upcoming_auctions` and `budget_exceeded` require no payment. Keep the approved cap unchanged.
 - For `awaiting_final`, use `nextExpectedAt` if available. On `try_status_again`, wait at least `retryAfterSeconds`. Respect `checkAgainAfterSeconds` as a minimum interval for subsequent checks.
 
-## Approve a purchase and avoid duplicate payments
+## Check Japanese earnings, GDP or CPI
+
+Connect to `https://x402-boj-macro-snapshot.vercel.app/mcp` over Streamable HTTP. Call `japan_finance_sample` with product `japan-ir-evidence` or `japan-stat-release-diff`. The example is historical. Use the `nextSteps` arguments for a free `japan_finance_status` call, or specify your own code and question or series. Keep queries public. When coverage matches, include the returned `releaseId` in `japan_finance_quote`.
+
+Save the quote's `structuredContent` as `quote.json` and run `npm exec -- japan-finance-buy --quote-file quote.json` to recheck for free. The CLI also accepts `--product japan-stat-release-diff --series cpi-core-yoy` without a file. Check the exact query, release ID and live Base USDC amount with the buyer. For a single approved purchase, add `--buy --release-id ID --max-spend-usdc LIMIT` with the approved values and local wallet. Preserve encrypted state in the same private directory. On uncertain delivery, add `--resume` to that exact command to reuse its authorization.
+
+## Approve a watcher purchase and avoid duplicate payments
 
 Use `--buy` only with buyer authorization for the specific offer and amount. Set `--max-spend-usdc` to the approved per-run limit. Enforce any daily or monthly budget in the caller. Configure the buyer's Base key locally via `X402_BUYER_PRIVATE_KEY` in a secret store. Never send the key to the service or include it in messages.
 

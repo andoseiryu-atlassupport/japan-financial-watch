@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Read-only stdio MCP server. There is deliberately no wallet or signing capability.
-import { realpathSync } from "node:fs";
+// Read-only MCP tools shared by the local stdio and hosted HTTP transports.
+import { existsSync, realpathSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 
-const origin = "https://x402-boj-macro-snapshot.vercel.app";
+export const origin = "https://x402-boj-macro-snapshot.vercel.app";
 const network = "eip155:8453";
 const usdc = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const seller = "0x4f0a582068729204d96827febd5c7d47b7874d5c";
@@ -36,7 +36,7 @@ function tool(action, description, products, additional = {}) {
 }
 
 const tools = [
-  tool("sample", "Preview a free example. Samples are fixed examples and do not contain the latest release.", reports),
+  tool("sample", "Preview a fixed example for free. For Japan earnings PDFs (日本株の決算資料), GDP or CPI, follow nextSteps to check current coverage.", reports),
   tool("status", "Check Japan JGB yields, bond auctions, FX reserves, earnings PDF evidence (日本株の決算資料) or GDP, CPI and labour releases for free. Returns available coverage, release ID, price and a pinned x402 URL. Use code and question only for earnings PDFs.", reports, fields),
   tool("quote", "Get an unsigned x402 quote in Base USDC. Also supports Japanese bank month-end dates. For published reports, supply releaseId from status to reject a changed release. This tool cannot pay. A separate buyer must check the price and obtain approval.", [...reports, bank], {
     ...fields,
@@ -122,8 +122,18 @@ async function lookup(action, args, request) {
     const data = await (await get(sampleUrl, 200)).json();
     check(data.sample?.product === args.product && data.price?.amount === "0");
     atomic(data.releasePrice);
-    return { sampleUrl, exampleOnly: true, historical: data.historical === true, sample: data.sample,
+    const result = { sampleUrl, exampleOnly: true, historical: data.historical === true, sample: data.sample,
       releasePrice: data.releasePrice };
+    if (data.nextSteps !== undefined) {
+      check(Array.isArray(data.nextSteps) && data.nextSteps.length <= 5);
+      result.nextSteps = data.nextSteps.map(step => {
+        check(step?.tool === "japan_finance_status" && isObject(step.arguments) && step.arguments.product === args.product);
+        // Rebuild the URL from the same allowlist as a tool call. Never execute links from sample data.
+        const query = queryFor("status", step.arguments);
+        return { tool: "japan_finance_status", arguments: step.arguments, statusUrl: base + "/status?" + query };
+      });
+    }
+    return result;
   }
   const result = { product: args.product };
   if (args.product === bank) {
@@ -170,15 +180,22 @@ async function lookup(action, args, request) {
     atomic({ amount: regularPriceUSDC, currency: "USDC", network });
     result.priceTrial = { endsAt, regularPriceUSDC };
   }
+  if (args.product === ir || args.product === stats) {
+    result.directCheckout = {
+      packageUrl: origin + "/japan-financial-watch.tgz", command: "japan-finance-buy",
+      quoteInput: "Save structuredContent as quote.json and pass --quote-file quote.json for a free recheck.",
+      requiresBuyerApproval: true, requiredPurchaseFlags: ["--buy", "--release-id", "--max-spend-usdc"],
+    };
+  }
   return { ...result, releasePrice: { amount: body.price.amount, network, currency: "USDC" },
     unsigned: true, method: "GET", x402Version: 2, scheme: "exact", atomicAmount: amount, asset: usdc, payTo: seller };
 }
 
-const versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+export const versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const failure = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });
 
-export function createSession(request = fetch) {
-  let ready = false;
+export function createSession(request = fetch, { stateless = false } = {}) {
+  let ready = stateless;
   return async function handle(message) {
     if (!isObject(message) || message.jsonrpc !== "2.0" || typeof message.method !== "string") {
       return failure(null, -32600, "Invalid request");
@@ -194,7 +211,7 @@ export function createSession(request = fetch) {
       return reply({
         protocolVersion: versions.includes(params.protocolVersion) ? params.protocolVersion : versions[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "japan-finance-mcp", version: "1.0.0" },
+        serverInfo: { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.1.0" },
         instructions: "Read-only Japan financial data previews and unsigned quotes. Never provide credentials or payment signatures.",
       });
     }
@@ -216,7 +233,7 @@ export function createSession(request = fetch) {
   };
 }
 
-if (process.argv[1] && process.argv[1] !== "-" && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+async function runStdio() {
   const handle = createSession();
   for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
     let message;
@@ -227,4 +244,9 @@ if (process.argv[1] && process.argv[1] !== "-" && import.meta.url === pathToFile
     const response = await handle(message);
     if (response) console.log(JSON.stringify(response));
   }
+}
+
+if (import.meta.main ?? (process.argv[1] && existsSync(process.argv[1])
+  && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)) {
+  void runStdio();
 }

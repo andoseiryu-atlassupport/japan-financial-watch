@@ -1,16 +1,17 @@
 {
   "name": "japan-financial-watch",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Japan financial data for AI agents. Check government bonds, FX reserves, earnings PDFs and official releases with MCP and x402.",
   "license": "UNLICENSED",
   "type": "module",
   "engines": { "node": ">=22" },
   "homepage": "https://x402-boj-macro-snapshot.vercel.app/llms.txt",
   "keywords": ["mcp", "x402", "japan", "jgb", "economic-data", "earnings", "agent-skills"],
-  "files": ["japan-bond-watch.mjs", "japan-finance-mcp.mjs", "skills/japan-financial-watch/SKILL.md"],
+  "files": ["japan-bond-watch.mjs", "japan-finance-mcp.mjs", "japan-finance-buy.mjs", "skills/japan-financial-watch/SKILL.md"],
   "bin": {
     "japan-financial-watch": "./japan-bond-watch.mjs",
-    "japan-finance-mcp": "./japan-finance-mcp.mjs"
+    "japan-finance-mcp": "./japan-finance-mcp.mjs",
+    "japan-finance-buy": "./japan-finance-buy.mjs"
   },
   "exports": {
     ".": "./japan-bond-watch.mjs",

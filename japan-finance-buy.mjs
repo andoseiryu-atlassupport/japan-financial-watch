@@ -1,0 +1,266 @@
+#!/usr/bin/env node
+// Standalone checkout. The MCP server never receives a key or a payment signature.
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes, randomUUID } from "node:crypto";
+import { existsSync, realpathSync } from "node:fs";
+import { lstat, mkdir, open, readFile, rename, unlink } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
+import { x402Client } from "@x402/core/client";
+import { decodePaymentRequiredHeader, decodePaymentResponseHeader, decodePaymentSignatureHeader, encodePaymentSignatureHeader } from "@x402/core/http";
+import { registerExactEvmScheme } from "@x402/evm/exact/client";
+import { privateKeyToAccount } from "viem/accounts";
+import { createSession } from "./japan-finance-mcp.mjs";
+
+const root = "https://x402-boj-macro-snapshot.vercel.app/api/jp-data/";
+const network = "eip155:8453";
+const usdc = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+const seller = "0x4f0a582068729204d96827febd5c7d47b7874d5c";
+const ir = "japan-ir-evidence";
+const stats = "japan-stat-release-diff";
+const help = [
+  'japan-finance-buy --product japan-ir-evidence --code 7203 --period latest --question "How did operating income change?"',
+  "japan-finance-buy --product japan-stat-release-diff --series cpi-core-yoy",
+  "japan-finance-buy --quote-file quote.json",
+  "The default is a free unsigned quote. Questions appear in URLs. Use public information only.",
+  "To pay, set X402_BUYER_PRIVATE_KEY locally and append --buy --release-id ID --max-spend-usdc AMOUNT.",
+  "For an interrupted purchase repeat the same arguments with --resume, wallet and state directory.",
+  "Preserve X402_BUYER_STATE_DIR (default ~/.x402-japan-finance) to avoid duplicate payments.",
+].join("\n");
+
+class CheckoutError extends Error {}
+function requireThat(ok, message = "Unexpected quote, release or Base USDC terms.") {
+  if (!ok) throw new CheckoutError(message);
+}
+
+function atomic(value) {
+  requireThat(typeof value === "string" && /^(0|[1-9]\d{0,8})(\.\d{1,6})?$/.test(value),
+    "Expected a decimal USDC amount with up to six decimal places.");
+  const [whole, fraction = ""] = value.split(".");
+  return BigInt(whole + fraction.padEnd(6, "0"));
+}
+
+function normalize({ product, series, code, period, question }) {
+  if (product === stats) {
+    requireThat(series && code === undefined && period === undefined && question === undefined, "Supply --series for statistics.");
+    return { product, series };
+  }
+  requireThat(product === ir && code && question && series === undefined, "Supply an earnings code and public question or a statistics series.");
+  const text = question.normalize("NFKC").trim();
+  requireThat(text && text.length <= 280 && question.length <= 280 && !/[\x00-\x1f\x7f]|[0-9a-f]{64}/i.test(question)
+    && !/[0-9a-f]{64}/i.test(text), "Use a short public question without credentials.");
+  return { product, code, period: period ?? "latest", question: text };
+}
+
+// A file can describe the query, never the destination, headers, budget or authority to sign.
+function validateQuote(quote, query, releaseId) {
+  const { product, ...args } = query;
+  const price = quote.releasePrice;
+  requireThat(quote.product === product && quote.unsigned === true && quote.method === "GET" && quote.x402Version === 2
+    && quote.scheme === "exact" && quote.asset === usdc && quote.payTo === seller && price?.network === network
+    && price.currency === "USDC" && quote.atomicAmount === atomic(price.amount).toString()
+    && ["10000", product === ir ? "100000" : "50000"].includes(quote.atomicAmount)
+    && typeof quote.releaseId === "string" && /^[a-f0-9]{32}$/.test(quote.releaseId) && quote.releaseId === releaseId);
+  const params = new URLSearchParams({ ...args, via: "mcp" });
+  requireThat(quote.statusUrl === root + product + "/status?" + params);
+  params.set("releaseId", releaseId);
+  const received = new URL(quote.purchaseUrl).searchParams;
+  requireThat(quote.purchaseUrl === root + product + "?" + received && received.size === params.size
+    && [...params].every(([key, value]) => received.get(key) === value));
+}
+
+async function importQuote(path) {
+  try {
+    const info = await lstat(path);
+    requireThat(info.isFile() && info.size <= 1024 * 1024);
+    const file = JSON.parse((await readFile(path, "utf8")).replace(/^\uFEFF/, ""));
+    const quote = file.result?.structuredContent ?? file.structuredContent ?? file;
+    const params = new URL(quote.purchaseUrl).searchParams;
+    const query = normalize({ ...Object.fromEntries(params), product: quote.product });
+    validateQuote(quote, query, quote.releaseId);
+    return { query, quote };
+  } catch {
+    throw new CheckoutError("Invalid --quote-file. Save an unsigned japan_finance_quote result or free CLI output.");
+  }
+}
+
+async function liveQuote(query, releaseId, fetchQuote) {
+  let header;
+  const call = createSession(async (url, options) => {
+    const response = await fetchQuote(url, { ...options, headers: { ...options.headers, "X-Japan-Finance-Client": "buyer-cli" } });
+    if (response.status === 402) header = response.headers.get("PAYMENT-REQUIRED");
+    return response;
+  });
+  await call({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } });
+  const response = await call({ jsonrpc: "2.0", id: 2, method: "tools/call", params: {
+    name: "japan_finance_quote", arguments: { ...query, ...(releaseId && { releaseId }) },
+  } });
+  const quote = response.result?.structuredContent;
+  requireThat(quote && header, response.error?.message ?? response.result?.content?.[0]?.text ?? "Could not obtain a verified quote.");
+  const required = decodePaymentRequiredHeader(header);
+  const terms = required.accepts[0];
+  requireThat(required.x402Version === 2 && required.resource?.url === quote.purchaseUrl && required.accepts.length === 1
+    && terms.scheme === "exact" && terms.network === network && terms.amount === quote.atomicAmount
+    && terms.asset.toLowerCase() === usdc && terms.payTo.toLowerCase() === seller
+    && terms.extra?.name === "USD Coin" && terms.extra.version === "2"
+    && (terms.extra.assetTransferMethod ?? "eip3009") === "eip3009"
+    && Number.isSafeInteger(terms.maxTimeoutSeconds) && terms.maxTimeoutSeconds > 0 && terms.maxTimeoutSeconds <= 300);
+  return { quote, terms };
+}
+
+// A pending signature is a bearer credential even after settlement. Authenticate and
+// encrypt local state with a separate per-release key, including on Windows.
+async function purchaseState(dir, id, privateKey) {
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const info = await lstat(dir);
+  requireThat(info.isDirectory() && (process.platform === "win32" || (info.uid === process.getuid() && !(info.mode & 0o077))),
+    "Use a private X402_BUYER_STATE_DIR (mode 0700).");
+  const path = join(dir, id + ".enc");
+  const key = hkdfSync("sha256", Buffer.from(privateKey.slice(2), "hex"), id, "japan-finance-buy/v1", 32);
+  async function read() {
+    try {
+      const bytes = await readFile(path);
+      const cipher = createDecipheriv("aes-256-gcm", key, bytes.subarray(0, 12));
+      cipher.setAuthTag(bytes.subarray(12, 28));
+      return JSON.parse(Buffer.concat([cipher.update(bytes.subarray(28)), cipher.final()]).toString("utf8"));
+    } catch (error) {
+      if (error.code === "ENOENT") return null;
+      throw new CheckoutError("Purchase state is busy or unreadable. Check the original wallet and state directory.");
+    }
+  }
+  async function write(createValue, complete = false) {
+    const target = complete ? path + "." + randomUUID() : path;
+    // Only the exclusive creator can sign a new authorization. A receipt
+    // replaces it atomically, so failed delivery always leaves the same proof.
+    const handle = await open(target, "wx", 0o600).catch(() => {
+      throw new CheckoutError("Could not reserve purchase state. Check for an existing or concurrent purchase.");
+    });
+    let value;
+    try {
+      try {
+        value = await createValue();
+        const nonce = randomBytes(12);
+        const cipher = createCipheriv("aes-256-gcm", key, nonce);
+        const body = Buffer.concat([cipher.update(JSON.stringify(value)), cipher.final()]);
+        await handle.writeFile(Buffer.concat([nonce, cipher.getAuthTag(), body]));
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      if (complete) await rename(target, path);
+      return value;
+    } catch (error) {
+      await unlink(target).catch(() => {});
+      throw error;
+    }
+  }
+  return { read, reserve: write, complete: value => write(() => value, true) };
+}
+
+async function deliver(request, quote, header, wallet, state) {
+  const payment = decodePaymentSignatureHeader(header);
+  const terms = payment.accepted;
+  const auth = payment.payload.authorization;
+  requireThat(payment.x402Version === 2 && payment.resource?.url === quote.purchaseUrl
+    && terms.scheme === "exact" && terms.network === network && terms.amount === quote.atomicAmount
+    && terms.asset.toLowerCase() === usdc && terms.payTo.toLowerCase() === seller
+    && auth.from === wallet.address && auth.to.toLowerCase() === seller && auth.value === quote.atomicAmount);
+  let status, insufficientEvidence;
+  try {
+    const response = await request(quote.purchaseUrl, { method: "GET", redirect: "error", credentials: "omit",
+      headers: { Accept: "application/json", "X-Japan-Finance-Client": "buyer-cli", "PAYMENT-SIGNATURE": header },
+      signal: AbortSignal.timeout(60_000) });
+    status = response.status;
+    insufficientEvidence = status === 422 && quote.product === ir && (await response.json()).error === "insufficient_ir_evidence";
+    requireThat(status === 200);
+    const receipt = decodePaymentResponseHeader(response.headers.get("PAYMENT-RESPONSE"));
+    const report = await response.json();
+    const { product, data, sources } = report;
+    const params = new URL(quote.purchaseUrl).searchParams;
+    requireThat(receipt.success === true && receipt.network === network && /^0x[a-f0-9]{64}$/i.test(receipt.transaction)
+      && (receipt.payer === undefined || receipt.payer.toLowerCase() === wallet.address.toLowerCase())
+      && (receipt.amount === undefined || receipt.amount === quote.atomicAmount)
+      && product === quote.product && Array.isArray(sources) && sources.length > 0
+      && (product === ir ? data.code === params.get("code") && data.releaseId === quote.releaseId
+        : data.series === params.get("series") && createHash("sha256").update(JSON.stringify({ product, data, sources }))
+          .digest("hex").slice(0, 32) === quote.releaseId));
+    const result = { product, releaseId: quote.releaseId, priceUSDC: quote.releasePrice.amount, transaction: receipt.transaction, report };
+    const serialized = JSON.stringify(result);
+    requireThat(![header, payment.payload.signature, auth.nonce].some(secret => serialized.includes(secret)));
+    await state.complete({ quote, result });
+    return { action: "purchased", ...result };
+  } catch {
+    if (insufficientEvidence) throw new CheckoutError("Insufficient IR evidence. Choose another question from the available facts.");
+    throw new CheckoutError("Delivery unconfirmed" + (status ? " (HTTP " + status + ")" : "")
+      + ". Keep the original wallet and state directory. Repeat the same command with --resume to reuse the saved signature.");
+  }
+}
+
+export async function runJapanFinanceBuy(argv, { request = fetch, env = process.env } = {}) {
+  let parsed;
+  try {
+    const strings = ["product", "series", "code", "period", "question", "quote-file", "release-id", "max-spend-usdc"];
+    parsed = parseArgs({ args: argv, tokens: true, options: {
+      ...Object.fromEntries(strings.map(name => [name, { type: "string" }])),
+      buy: { type: "boolean" }, resume: { type: "boolean" }, help: { type: "boolean", short: "h" },
+    } });
+  } catch {
+    throw new CheckoutError("Invalid arguments. See --help. Never pass wallet keys as arguments.");
+  }
+  const { values, tokens } = parsed;
+  requireThat(tokens.length === Object.keys(values).length, "Do not repeat options.");
+  if (values.help) return help;
+  const { buy, resume, "quote-file": file, "release-id": releaseId, "max-spend-usdc": cap, ...args } = values;
+  requireThat(file === undefined || (file && !Object.keys(args).length), "Use either --quote-file or product arguments.");
+  requireThat(!resume || buy, "--resume requires --buy.");
+  requireThat(!buy || (releaseId && cap), "--buy requires --release-id and --max-spend-usdc.");
+  requireThat(releaseId === undefined || /^[a-f0-9]{32}$/.test(releaseId), "Invalid --release-id.");
+  const budget = cap === undefined ? undefined : atomic(cap);
+  const imported = file ? await importQuote(file) : null;
+  const query = imported?.query ?? normalize(args);
+  const expected = imported?.quote;
+  requireThat(!expected || releaseId === undefined || releaseId === expected.releaseId);
+  const check = quote => {
+    validateQuote(quote, query, releaseId ?? expected?.releaseId ?? quote.releaseId);
+    requireThat(!expected || (quote.purchaseUrl === expected.purchaseUrl && quote.atomicAmount === expected.atomicAmount),
+      "The URL or price changed. Get a new unsigned quote.");
+    requireThat(budget === undefined || BigInt(quote.atomicAmount) <= budget, "Price exceeds --max-spend-usdc.");
+  };
+  if (!buy) {
+    const { quote } = await liveQuote(query, releaseId ?? expected?.releaseId, request);
+    check(quote);
+    return quote;
+  }
+  const privateKey = env.X402_BUYER_PRIVATE_KEY;
+  requireThat(/^0x[0-9a-f]{64}$/i.test(privateKey ?? ""), "Set X402_BUYER_PRIVATE_KEY locally for the authorized buyer.");
+  const wallet = privateKeyToAccount(privateKey);
+  const state = await purchaseState(env.X402_BUYER_STATE_DIR || join(homedir(), ".x402-japan-finance"),
+    query.product + "-" + releaseId, privateKey);
+  const saved = await state.read();
+  if (saved) {
+    check(saved.quote);
+    if (saved.result) return { action: "already_purchased", ...saved.result };
+    requireThat(resume, "Pending purchase found. Repeat with --resume to reuse the saved signature.");
+    return deliver(request, saved.quote, saved.header, wallet, state);
+  }
+  requireThat(!resume, "No saved authorization for --resume. Check the original state directory.");
+  const { quote, terms } = await liveQuote(query, releaseId, request);
+  check(quote);
+  const { header } = await state.reserve(async () => {
+    const client = registerExactEvmScheme(new x402Client(), { signer: wallet });
+    const payload = await client.createPaymentPayload({ x402Version: 2, resource: { url: quote.purchaseUrl }, accepts: [terms] });
+    return { quote, header: encodePaymentSignatureHeader(payload) };
+  });
+  return deliver(request, quote, header, wallet, state);
+}
+
+if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  try {
+    const result = await runJapanFinanceBuy(process.argv.slice(2));
+    console.log(typeof result === "string" ? result : JSON.stringify(result));
+  } catch (error) {
+    console.error(error instanceof CheckoutError ? error.message : "Checkout failed. Check your wallet, quote and state directory.");
+    process.exitCode = 1;
+  }
+}

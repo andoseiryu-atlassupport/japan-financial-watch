@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.andoseiryu-atlassupport/japan-financial-watch",
+  "title": "Japan Financial Watch",
+  "description": "Japan earnings PDFs (日本株の決算資料), GDP, CPI and JGBs. Free checks and x402 quotes.",
+  "version": "1.1.0",
+  "repository": {
+    "url": "https://github.com/andoseiryu-atlassupport/japan-financial-watch",
+    "source": "github"
+  },
+  "websiteUrl": "https://x402-boj-macro-snapshot.vercel.app/llms.txt",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://x402-boj-macro-snapshot.vercel.app/mcp"
+    }
+  ]
+}

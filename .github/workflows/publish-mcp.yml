@@ -1,0 +1,43 @@
+name: Publish Japan Financial Watch to MCP Registry
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the validated public metadata to the official MCP Registry under CC0
+        required: true
+        default: false
+        type: boolean
+permissions: {}
+jobs:
+  registry:
+    if: github.repository == 'andoseiryu-atlassupport/japan-financial-watch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Fetch and verify the pinned MCP publisher
+        run: |
+          set -euo pipefail
+          archive=mcp-publisher_linux_amd64.tar.gz
+          curl --fail --silent --show-error --location --retry 3 "https://github.com/modelcontextprotocol/registry/releases/download/v1.8.26/$archive" -o "$archive"
+          echo "0236fbded8db89b856ac1497158895350e29343e57d6106647ee30cd570af2e6  $archive" | sha256sum --check
+          tar -xzf "$archive" mcp-publisher
+      - name: Check the package and remote MCP server
+        run: |
+          set -euo pipefail
+          version=$(jq -er .version package.json)
+          jq -e --arg v "$version" '.version == $v and .name == "io.github.andoseiryu-atlassupport/japan-financial-watch" and .remotes == [{"type":"streamable-http","url":"https://x402-boj-macro-snapshot.vercel.app/mcp"}]' server.json
+          curl -fsS --max-time 20 -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+            --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"registry-check","version":"1"}}}' \
+            "$(jq -er .remotes[0].url server.json)" | jq -e --arg v "$version" '.result.serverInfo.version == $v'
+          ./mcp-publisher validate
+      - name: Publish using GitHub OIDC
+        if: inputs.publish
+        run: |
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish
