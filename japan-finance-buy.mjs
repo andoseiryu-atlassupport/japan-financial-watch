@@ -28,6 +28,7 @@ const prices = new Map([
 ]);
 const help = [
   'japan-finance-buy --product japan-ir-evidence --code 7203 --period latest --question "How did operating income change?"',
+  'japan-finance-buy --product japan-ir-evidence --code 2371 --doc-id S100ZBT9 --period 2026-09 --question "How did consolidated operating income change?"',
   "japan-finance-buy --product japan-stat-release-diff --series cpi-core-yoy",
   "japan-finance-buy --product japan-guidance-revision --code 6902",
   "japan-finance-buy --product japan-guidance-revision-batch --codes 6758,6902,7203,7267,9432",
@@ -54,7 +55,8 @@ function atomic(value) {
   return BigInt(whole + fraction.padEnd(6, "0"));
 }
 
-function normalize({ product, series, code, codes, kind, period, question }) {
+function normalize({ product, series, code, codes, kind, period, question, docId }) {
+  requireThat(docId === undefined || (product === ir && /^S[A-Z0-9]{7}$/.test(docId)), "Use an EDINET document ID with japan-ir-evidence.");
   requireThat(prices.has(product), "Unsupported direct checkout product. See --help.");
   if (product === batch) {
     requireThat(typeof codes === "string" && ![series, code, kind, period, question].some(v => v !== undefined),
@@ -75,7 +77,7 @@ function normalize({ product, series, code, codes, kind, period, question }) {
   const text = question.normalize("NFKC").trim();
   requireThat(text && text.length <= 280 && question.length <= 280 && !/[\x00-\x1f\x7f]|[0-9a-f]{64}/i.test(question)
     && !/[0-9a-f]{64}/i.test(text), "Use a short public question without credentials.");
-  return { product, code, period: period ?? "latest", question: text };
+  return { product, code, period: period ?? "latest", question: text, ...(docId && { docId }) };
 }
 
 // A file can describe the query, never the destination, headers, budget or authority to sign.
@@ -93,6 +95,11 @@ function validateQuote(quote, query, releaseId) {
   const received = new URL(quote.purchaseUrl).searchParams;
   requireThat(quote.purchaseUrl === root + product + "?" + received && received.size === params.size
     && [...params].every(([key, value]) => received.get(key) === value));
+  if (product === ir && query.docId) {
+    requireThat(quote.source === "EDINET" && quote.docId === query.docId && quote.code === query.code
+      && /^20\d{2}-\d{2}-\d{2}$/.test(quote.periodEnd) && quote.period === quote.periodEnd.slice(0, 7)
+      && (query.period === "latest" || query.period === quote.period), "The EDINET document or period changed.");
+  }
   if (product === filing) {
     watchlistPlan({ codes: [query.code], kind: query.kind }, { entries: [quote], unavailableCodes: [] });
   }
@@ -234,7 +241,16 @@ async function signAndDeliver(request, quote, challenge, wallet, state) {
 function matchesRelease(quote, { product, data, sources }) {
   const params = new URL(quote.purchaseUrl).searchParams;
   if (product !== quote.product || !Array.isArray(sources) || !sources.length) return false;
-  if (product === ir) return data.code === params.get("code") && data.releaseId === quote.releaseId;
+  if (product === ir) {
+    if (data.code !== params.get("code") || data.releaseId !== quote.releaseId) return false;
+    const docId = params.get("docId");
+    if (!docId) return data.docId === undefined;
+    const page = data.evidence?.page;
+    const url = "https://disclosure2dl.edinet-fsa.go.jp/searchdocument/pdf/" + docId + ".pdf#page=" + page;
+    return data.docId === docId && data.current?.periodEnd === quote.periodEnd && data.periodStart === quote.periodStart
+      && data.kind === quote.kind && Number.isSafeInteger(page) && page > 0
+      && data.evidence.url === url && sources.some(source => source.url === url);
+  }
   const digest = createHash("sha256").update(JSON.stringify({ product, data, sources })).digest("hex").slice(0, 32);
   if (digest !== quote.releaseId) return false;
   if (product === stats) return data.series === params.get("series");
@@ -379,7 +395,7 @@ export async function runJapanFinanceBuy(argv, { request = fetch, env = process.
   let parsed;
   try {
     const strings = ["product", "series", "code", "period", "question", "quote-file", "release-id", "max-spend-usdc",
-      "codes", "kind", "plan-id"];
+      "codes", "kind", "plan-id", "doc-id"];
     parsed = parseArgs({ args: argv, tokens: true, options: {
       ...Object.fromEntries(strings.map(name => [name, { type: "string" }])),
       buy: { type: "boolean" }, resume: { type: "boolean" }, help: { type: "boolean", short: "h" },
@@ -390,7 +406,9 @@ export async function runJapanFinanceBuy(argv, { request = fetch, env = process.
   const { values, tokens } = parsed;
   requireThat(tokens.length === Object.keys(values).length, "Do not repeat options.");
   if (values.help) return help;
-  const { buy, resume, "quote-file": file, "release-id": releaseId, "plan-id": planId, "max-spend-usdc": cap, ...args } = values;
+  const { buy, resume, "quote-file": file, "release-id": releaseId, "plan-id": planId, "max-spend-usdc": cap,
+    "doc-id": docId, ...args } = values;
+  if (docId !== undefined) args.docId = docId;
   requireThat(file === undefined || (file && !Object.keys(args).length), "Use either --quote-file or product arguments.");
   requireThat(!resume || buy, "--resume requires --buy.");
   const budget = cap === undefined ? undefined : atomic(cap);

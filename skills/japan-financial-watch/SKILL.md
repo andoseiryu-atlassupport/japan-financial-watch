@@ -50,6 +50,10 @@ Call `japan_finance_screen` for free. Use the buyer's exact fiscal dates. For ex
 
 Report `matchedCodes`, `evaluated` and `excluded`. Coverage is limited to the most recent cataloged filing per code and kind. Zero evaluated means no comparable coverage. For more than ten matches, request a narrower selection. For 1–10 matches, save just the non-null `plan` as `plan.json` and recheck it for free with `japan-finance-buy --quote-file plan.json`. Review the matched companies, dates, exclusions and total with the buyer before paying.
 
+## Cite one figure from an EDINET PDF
+
+If only revenue or operating income is needed, check `singleFigures` in the screen or `entries[].singleFigure` on the HTTP watchlist. Call `japan_finance_status` with the selected arguments, for example `{"product":"japan-ir-evidence","code":"2371","docId":"S100ZBT9","period":"2026-09","question":"How did consolidated operating income change year over year?"}`. Verify the code, document ID, exact fiscal dates, available metric and price. An approved single answer gives the amount, prior-year change and page citation. To quote it, use the same arguments plus its own release ID. A full filing plan has a separate price and needs separate approval.
+
 ## Compare EDINET filings
 
 Use `japan_finance_watchlist` on the read-only [MCP server](https://x402-boj-macro-snapshot.vercel.app/mcp) with 1–10 public codes such as `{"codes":["7203","7267","6902"],"kind":"interim"}`. Save `structuredContent` to `plan.json`. The same free check is available via `npm exec -- japan-finance-buy --product disclosure-diff --codes 7203,7267,6902 --kind interim`. Codes are sent in URLs. Inspect the issuers, filing periods, comparison type, available metrics and total cost. Each report costs 0.20 USDC. Stop if any code is missing.

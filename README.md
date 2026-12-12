@@ -18,12 +18,24 @@ Read `evaluated`, `excluded` and `matchedCodes` to understand the limited covera
 
 2026年4〜9月に増収・営業減益となった企業を、収録済みの半期報告書から無料で検索します。決算期が異なる場合や営業利益の記載がない場合は集計から除外します。購入する企業を絞るには、同じ条件に `"codes":["6902","7259"]` のように銘柄コードを追加します。
 
+## Need one figure from a filing?
+
+[Check Kakaku.com's operating income coverage for free](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/japan-ir-evidence/status?code=2371&period=2026-09&question=How+did+consolidated+operating+income+change+year+over+year%3F&docId=S100ZBT9&via=filing). For another issuer, follow `entries[].singleFigure.statusUrl` on the HTTP watchlist or choose a `singleFigures` entry from the MCP screen. Its arguments identify the exact filing. The free `japan_finance_status` call takes
+
+```json
+{"product":"japan-ir-evidence","code":"2371","docId":"S100ZBT9","period":"2026-09","question":"How did consolidated operating income change year over year?"}
+```
+
+Check `docId`, `periodEnd`, `availableFacts` and `releasePrice`. Use the same arguments plus the returned `releaseId` for `japan_finance_quote`. One approved answer covers one metric, the prior-year amount, the change and the PDF page. It costs 0.01 USDC during the trial ending 26 December 2026 at 15:00 JST and 0.10 USDC afterwards. The 0.20 USDC full comparison is a separate choice.
+
+半期報告書の数字を1つだけ調べる場合は、検索結果の `docId` で原本を指定してください。売上高や営業利益について、前年同期の値と増減額、PDFのページを取得できます。利用できる項目と料金は無料で確認できます。
+
 ## Gemini CLI
 
 Install the read-only extension from this repository. Review the permissions when prompted.
 
 ```sh
-gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.5.0
+gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.6.0
 gemini mcp list
 ```
 
