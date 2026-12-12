@@ -4,6 +4,31 @@ Compare Japanese companies' reported earnings across EDINET filings, find the pa
 
 日本株の決算資料から数値と根拠ページを調べ、EDINETの半期報告書や有価証券報告書で複数社の業績を比較できます。GDPやCPIの前回公表値との差にも対応します。対象範囲と見積もりは無料です。
 
+## Screen Japanese stocks for free
+
+Which companies grew revenue while operating profit fell in April–September 2026? [Run this free EDINET screen](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/disclosure-watchlist?screen=revenue-up-profit-down&kind=interim&periodStart=2026-04-01&periodEnd=2026-09-30) or call `japan_finance_screen` with
+
+```json
+{"screen":"revenue-up-profit-down","kind":"interim","periodStart":"2026-04-01","periodEnd":"2026-09-30"}
+```
+
+The screen compares each company's consolidated results with the prior-year column in its latest cataloged EDINET filing of that kind. Change either direction to `up` or `down`. The screen skips other fiscal periods, corrections and missing figures. A flat figure passes neither filter.
+
+Read `evaluated`, `excluded` and `matchedCodes` to understand the limited coverage. Zero evaluated companies means this pilot cannot answer the question. For 1–10 matches, save only the non-null `plan` field to `plan.json`. Recheck for free with `japan-finance-buy --quote-file plan.json`. Each filing comparison costs 0.20 USDC and includes amounts, changes, units and source locations. Review the selected reports and total before approving any purchases.
+
+2026年4〜9月に増収・営業減益となった企業を、収録済みの半期報告書から無料で検索します。決算期が異なる場合や営業利益の記載がない場合は集計から除外します。購入する企業を絞るには、同じ条件に `"codes":["6902","7259"]` のように銘柄コードを追加します。
+
+## Gemini CLI
+
+Install the read-only extension from this repository. Review the permissions when prompted.
+
+```sh
+gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.5.0
+gemini mcp list
+```
+
+Try “Find Japanese companies with higher sales and lower operating profit in April–September 2026. Report the coverage and matched codes. Do not buy anything.” The extension connects to the public MCP server over HTTPS. The five tools can check data and quote prices. They have no wallet access.
+
 ## Connect an MCP client
 
 Use Streamable HTTP at `https://x402-boj-macro-snapshot.vercel.app/mcp`. No installation, wallet or API key is needed for the read-only tools.
@@ -111,6 +136,7 @@ Point your client to the installed script. Replace the path below with the absol
 | `japan_finance_status` | `{"product":"japan-stat-release-diff","series":"cpi-core-yoy"}` | The current and previous release dates and a purchase URL when available |
 | `japan_finance_quote` | `{"product":"japan-ir-evidence","code":"6758","period":"latest","question":"What was consolidated revenue, and the year-over-year change?"}` | Verified Base USDC terms and a URL for a separate x402 client |
 | `japan_finance_watchlist` | `{"codes":["7203","7267"],"kind":"interim"}` | Free EDINET comparison plan with available metrics, filing periods and total cost |
+| `japan_finance_screen` | `{"screen":"revenue-up-profit-down","kind":"interim","periodStart":"2026-04-01","periodEnd":"2026-09-30"}` | Matching codes, exclusions and an optional plan for at most 10 reports |
 
 The MCP server is read-only. It sends the query to the [Japan Financial Data API](https://x402-boj-macro-snapshot.vercel.app/llms.txt). Keep personal data, secrets and wallet keys out of queries.
 

@@ -1,6 +1,6 @@
 ---
 name: japan-financial-watch
-description: Financial data and research for Japanese stocks. Compare EDINET filings, check earnings PDFs, company guidance, GDP, CPI, JGBs, FX reserves, TONA and Japanese bank holidays or T+2 dates. Free MCP checks and quotes for approved x402 purchases in Base USDC. 日本株の決算資料、半期報告書の業績比較、業績予想修正、経済指標、銀行営業日。
+description: Financial data and research for Japanese stocks. Screen Japanese stocks, compare EDINET filings, check earnings PDFs, company guidance, GDP, CPI, JGBs, FX reserves, TONA and Japanese bank holidays or T+2 dates. Free MCP checks and quotes for approved x402 purchases in Base USDC. 日本株の決算資料、増収営業減益の検索、半期報告書の業績比較、業績予想修正、経済指標、銀行営業日。
 metadata:
   category: finance
   tags: "japan, financial-data, earnings, edinet, macroeconomics, x402"
@@ -43,6 +43,12 @@ Read the JSON result before proceeding.
 - `already_purchased` returns the saved report path. For auctions, filter the saved rows to dates on or after today in Tokyo. A past auction dropping off the list does not trigger another purchase.
 - `below_threshold`, `no_upcoming_auctions` and `budget_exceeded` require no payment. Keep the approved cap unchanged.
 - For `awaiting_final`, use `nextExpectedAt` if available. On `try_status_again`, wait at least `retryAfterSeconds`. Respect `checkAgainAfterSeconds` as a minimum interval for subsequent checks.
+
+## Screen Japanese stocks for rising revenue and falling operating profit
+
+Call `japan_finance_screen` for free. Use the buyer's exact fiscal dates. For example, to find 増収営業減益 in April–September 2026, use `{"screen":"revenue-up-profit-down","kind":"interim","periodStart":"2026-04-01","periodEnd":"2026-09-30"}`. Both directions can be up or down.
+
+Report `matchedCodes`, `evaluated` and `excluded`. Coverage is limited to the most recent cataloged filing per code and kind. Zero evaluated means no comparable coverage. For more than ten matches, request a narrower selection. For 1–10 matches, save just the non-null `plan` as `plan.json` and recheck it for free with `japan-finance-buy --quote-file plan.json`. Review the matched companies, dates, exclusions and total with the buyer before paying.
 
 ## Compare EDINET filings
 

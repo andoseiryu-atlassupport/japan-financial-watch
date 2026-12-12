@@ -18,6 +18,7 @@ const guidance = "japan-guidance-revision";
 const batch = "japan-guidance-revision-batch";
 const filingCode = /^[0-9][0-9A-Z]{3}$/;
 const filingKinds = ["interim", "annual"];
+const screens = ["revenue-up-profit-down", "revenue-up-profit-up", "revenue-down-profit-up", "revenue-down-profit-down"];
 const filingMetrics = ["revenue", "operatingProfit", "profitAttributableToOwners"];
 const maxFilings = 10;
 const reports = ["jgb-curve-change", "jgb-auction-calendar", "japan-fx-reserves", "japan-bond-market-brief", ir, stats, guidance, batch];
@@ -64,6 +65,19 @@ const tools = [
         uniqueItems: true, description: "Public securities codes such as 7203 and 7267. Visible in request URLs." },
       kind: { type: "string", enum: filingKinds, description: "Annual or interim. Omit for the latest available filing of either kind." },
     }, required: ["codes"], additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  },
+  {
+    name: "japan_finance_screen",
+    description: "Screen Japanese stocks for year-over-year changes in revenue and operating profit (増収営業減益). Uses the most recent cataloged EDINET filing per code and kind in a limited pilot. Requires both fiscal dates. Free matching codes and coverage counts. Up to 10 matches include an optional unsigned comparison plan. No wallet access.",
+    inputSchema: { type: "object", properties: {
+      screen: { type: "string", enum: screens, description: "Both comparisons are strict. Flat figures do not match." },
+      kind: { type: "string", enum: filingKinds },
+      periodStart: { type: "string", pattern: datePattern.source, description: "First day of the fiscal period, e.g. 2026-04-01." },
+      periodEnd: { type: "string", pattern: datePattern.source, description: "Last day of the fiscal period, e.g. 2026-09-30." },
+      codes: { type: "array", items: { type: "string", pattern: filingCode.source }, minItems: 1, maxItems: maxFilings,
+        uniqueItems: true, description: "Optional 1–10 public codes. Omit to screen the catalog." },
+    }, required: ["screen", "kind", "periodStart", "periodEnd"], additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   },
 ];
@@ -216,6 +230,55 @@ export function watchlistPlan(args, data) {
     : "Some filings are unavailable. No purchase is enabled. Revise your selection and check again." };
 }
 
+async function filingScreen(args, get) {
+  const { screen, kind, periodStart, periodEnd, codes } = args;
+  const duration = typeof periodStart === "string" && typeof periodEnd === "string"
+    ? (Date.parse(periodEnd) - Date.parse(periodStart)) / 86_400_000 : NaN;
+  const [min, max] = kind === "interim" ? [165, 200] : [350, 380];
+  validate("Use a supported screen, annual or interim kind, and the exact fiscal period dates.",
+    Object.keys(args).every(key => ["screen", "kind", "periodStart", "periodEnd", "codes"].includes(key))
+    && screens.includes(screen) && filingKinds.includes(kind) && duration >= min && duration <= max
+    && [periodStart, periodEnd].every(date => datePattern.test(date) && new Date(date).toISOString().startsWith(date)));
+  const params = new URLSearchParams({ screen, kind, periodStart, periodEnd });
+  if (codes !== undefined) params.set("codes", watchlistQuery({ codes }).codes.join(","));
+  const statusUrl = origin + "/api/jp-data/disclosure-watchlist?" + params;
+  const data = await (await get(statusUrl, 200)).json();
+  const s = data?.screen;
+  const count = n => Number.isInteger(n) && n >= 0 && n <= 50;
+  check(data?.coverage === "pilot_catalog" && s?.screen === screen && s.kind === kind
+    && s.periodStart === periodStart && s.periodEnd === periodEnd && s.comparison === "year_over_year"
+    && s.scope === "latest_cataloged_filing_per_code_and_kind" && isObject(s.excluded)
+    && Array.isArray(s.matchedCodes) && Array.isArray(data.entries) && Array.isArray(data.unavailableCodes));
+  const { unavailable, otherPeriod, correction, missingMetric } = s.excluded;
+  const { considered, evaluated, matched, nonMatches, matchedCodes } = s;
+  check([considered, evaluated, matched, nonMatches, unavailable, otherPeriod, correction, missingMetric].every(count)
+    && considered === evaluated + unavailable + otherPeriod + correction + missingMetric
+    && (codes === undefined || considered === codes.length)
+    && evaluated === matched + nonMatches && unavailable === data.unavailableCodes.length
+    && matched === data.entries.length && matched === matchedCodes.length
+    && new Set([...matchedCodes, ...data.unavailableCodes]).size === matched + unavailable
+    && [...matchedCodes, ...data.unavailableCodes].every(code => typeof code === "string"
+      && filingCode.test(code) && (!codes || codes.includes(code)))
+    && data.entries.every((entry, index) => entry?.code === matchedCodes[index] && entry.kind === kind
+      && entry.periodStart === periodStart && entry.periodEnd === periodEnd && entry.comparison === "year_over_year"
+      && ["revenue", "operatingProfit"].every(key => entry.availableMetrics?.includes(key))));
+  // Only the concrete matching releases can form a quote. Never forward
+  // seller-supplied checkout instructions or accept a partial selection.
+  let plan = null;
+  if (matched > 0 && matched <= maxFilings) {
+    plan = watchlistPlan({ codes: matchedCodes, kind }, { entries: data.entries, unavailableCodes: [] });
+    check(plan.planId === data.plan?.planId && plan.sameReportingPeriod);
+  } else check(data.plan === null);
+  return { statusUrl, coverage: "pilot_catalog", screen, kind, periodStart, periodEnd, comparison: "year_over_year",
+    metrics: ["revenue", "operatingProfit"], considered, evaluated, matched, nonMatches, matchedCodes,
+    excluded: { unavailable, otherPeriod, correction, missingMetric }, unavailableCodes: data.unavailableCodes,
+    plan, paymentMade: false,
+    nextStep: !evaluated ? "No comparable filings in scope. Check coverage and the fiscal dates."
+      : !matched ? "No matches within the evaluated catalog."
+      : !plan ? "Select 1–10 matching codes and run this screen again. No subset was chosen."
+      : "Review exclusions and the matched companies. Save only the plan field as JSON for a free recheck. Approval is required before payment." };
+}
+
 async function lookup(action, args, request) {
   const signal = AbortSignal.timeout(30_000);
   const get = async (url, status) => {
@@ -226,6 +289,7 @@ async function lookup(action, args, request) {
       + (response.status === 409 ? ". Check the release again." : ". No payment was made."));
     return response;
   };
+  if (action === "screen") return filingScreen(args, get);
   if (action === "watchlist") {
     const selection = watchlistQuery(args);
     const data = await (await get(watchlistUrl(selection), 200)).json();
@@ -338,7 +402,7 @@ export function createSession(request = fetch, { stateless = false } = {}) {
       return reply({
         protocolVersion: versions.includes(params.protocolVersion) ? params.protocolVersion : versions[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.4.0" },
+        serverInfo: { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.5.0" },
         instructions: "Read-only Japan financial data previews and unsigned quotes. Never provide credentials or payment signatures.",
       });
     }

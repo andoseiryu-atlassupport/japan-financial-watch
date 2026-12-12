@@ -1,0 +1,18 @@
+{
+  "name": "japan-financial-watch",
+  "version": "1.5.0",
+  "description": "Screen Japanese stocks in EDINET filings, check earnings PDF citations and compare economic releases. Free read-only tools and optional x402 quotes. 日本株の決算資料・業績比較・経済統計。",
+  "mcpServers": {
+    "japan-financial-watch": {
+      "httpUrl": "https://x402-boj-macro-snapshot.vercel.app/mcp",
+      "timeout": 30000,
+      "includeTools": [
+        "japan_finance_sample",
+        "japan_finance_status",
+        "japan_finance_quote",
+        "japan_finance_watchlist",
+        "japan_finance_screen"
+      ]
+    }
+  }
+}
