@@ -35,7 +35,7 @@ Check `docId`, `periodEnd`, `availableFacts` and `releasePrice`. Use the same ar
 Install the read-only extension from this repository. Review the permissions when prompted.
 
 ```sh
-gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.6.0
+gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.7.0
 gemini mcp list
 ```
 
@@ -72,26 +72,32 @@ Agents using [A2A](https://x402-boj-macro-snapshot.vercel.app/.well-known/agent-
 
 ## Get a free result
 
-Install with Node.js 22 or newer. No API key or payment is needed for these commands.
+For a coverage and price summary with no checkout actions, use the free [research skill](skills/japan-financial-watch/SKILL.md) with an existing trusted MCP connection. A call with `summaryOnly: true` returns no URLs, arbitrary text, wallet actions or approval files. The default tool responses remain available for independent buyer integrations.
+
+### Optional local client for operators
+
+Use Node.js 22 or newer. Review the source and dependencies of [v1.7.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.7.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.7.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
+
+Install only the verified local archive. The examples use a local executable and require no credentials for a free check.
 
 ```sh
-npm install https://x402-boj-macro-snapshot.vercel.app/japan-financial-watch.tgz
-npm exec -- japan-finance-buy --product japan-ir-evidence --code 7203 --period latest --question "What was consolidated operating income, and the year-over-year change?"
-npm exec -- japan-finance-buy --product japan-stat-release-diff --series real-gdp-annualized
-npm exec -- japan-financial-watch --offer auction
-npm exec -- japan-financial-watch --offer reserves
-npm exec -- japan-financial-watch --offer curve --min-move-bp 5
+npm install --ignore-scripts --no-fund ./japan-financial-watch.tgz
+./node_modules/.bin/japan-finance-buy --product japan-ir-evidence --code 7203 --period latest --question "What was consolidated operating income, and the year-over-year change?"
+./node_modules/.bin/japan-finance-buy --product japan-stat-release-diff --series real-gdp-annualized
+./node_modules/.bin/japan-financial-watch --offer auction
+./node_modules/.bin/japan-financial-watch --offer reserves
+./node_modules/.bin/japan-financial-watch --offer curve --min-move-bp 5
 ```
 
-Each command returns JSON with the latest release information. Use the [checksum](https://x402-boj-macro-snapshot.vercel.app/japan-financial-watch.tgz.sha256) to verify a downloaded archive. See the [agent skill](skills/japan-financial-watch/SKILL.md) for scheduling, buyer limits and recovery.
+Each command returns JSON. Keep signing credentials out of agents, installation commands, chat and source control. Review your dependency lockfile before enabling any paid workflow.
 
 ## Compare Japanese companies
 
 Which Japanese car manufacturers and suppliers grew operating profit year over year? Check Toyota, Honda, DENSO, Aisin and Niterra in one free call. Choose the codes you need. Each issuer costs 0.20 USDC, so five reports cost 1.00 USDC. The [free filing sample](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/disclosure-sample) shows how to cite a metric.
 
 ```sh
-npm exec -- japan-finance-buy --product disclosure-diff --codes 7203,7267,6902,7259,5334 --kind interim > plan.json
-npm exec -- japan-finance-buy --quote-file plan.json
+./node_modules/.bin/japan-finance-buy --product disclosure-diff --codes 7203,7267,6902,7259,5334 --kind interim > plan.json
+./node_modules/.bin/japan-finance-buy --quote-file plan.json
 ```
 
 Alternatively, save the `structuredContent` from `japan_finance_watchlist` with `{"codes":["7203","7267","6902","7259","5334"],"kind":"interim"}` as `plan.json`. Use 1–10 public codes. They appear in request URLs. Review the filing date and period, `commonMetrics`, `sameReportingPeriod` and `totalUSDC`. If any code is missing the buyer cannot sign the plan. Compare year-over-year changes and corrections separately.
@@ -99,7 +105,7 @@ Alternatively, save the `structuredContent` from `japan_finance_watchlist` with 
 After approval for the exact plan, set `X402_BUYER_PRIVATE_KEY` through a local secret store. Supply the approved `planId` and a spending limit covering the whole selection.
 
 ```sh
-npm exec -- japan-finance-buy --quote-file plan.json --buy --plan-id "$APPROVED_PLAN_ID" --max-spend-usdc "$APPROVED_TOTAL"
+./node_modules/.bin/japan-finance-buy --quote-file plan.json --buy --plan-id "$APPROVED_PLAN_ID" --max-spend-usdc "$APPROVED_TOTAL"
 ```
 
 The buyer checks all unpaid quotes first. Each filing settles separately. A later failure can leave earlier purchases complete. Keep the same wallet, plan and private state directory. Repeat the approved command with `--resume` to recover pending payments using their original signatures. Review `unsentCodes` before running the approved command again without `--resume`. Completed releases are reused. The final JSON contains each report and its transaction. For matching periods and comparison types, `comparisonRows` gives one row per issuer and common metric, with yen amounts, changes and source links.
@@ -109,20 +115,20 @@ The buyer checks all unpaid quotes first. Each filing settles separately. A late
 The direct buyer accepts MCP quotes for earnings PDF answers, economic release comparisons, single EDINET reports and guidance revisions for one company or a batch. These examples check live coverage and price for free.
 
 ```sh
-npm exec -- japan-finance-buy --product japan-ir-evidence --code 7203 --question "What was the YoY percentage change in consolidated operating income?"
-npm exec -- japan-finance-buy --product disclosure-diff --code 7203 --kind interim
-npm exec -- japan-finance-buy --product japan-guidance-revision --code 6902
-npm exec -- japan-finance-buy --product japan-guidance-revision-batch --codes 6758,6902,7203,7267,9432
+./node_modules/.bin/japan-finance-buy --product japan-ir-evidence --code 7203 --question "What was the YoY percentage change in consolidated operating income?"
+./node_modules/.bin/japan-finance-buy --product disclosure-diff --code 7203 --kind interim
+./node_modules/.bin/japan-finance-buy --product japan-guidance-revision --code 6902
+./node_modules/.bin/japan-finance-buy --product japan-guidance-revision-batch --codes 6758,6902,7203,7267,9432
 ```
 
 Check `changePercentAvailable` for the requested metric before asking for a percentage change. The rate is calculated from the cited yen amounts and requires a positive prior year. For a batch, review `matches` against `requestedCodes`. The one price covers the displayed revisions. For an EDINET watchlist, follow the separate plan instructions above.
 
-Use a saved MCP quote or redirect the JSON from a free `japan-finance-buy` command to `quote.json`. Recheck it for free with `npm exec -- japan-finance-buy --quote-file quote.json`. The buyer contacts the seller directly. Inspect the exact question or series, release ID, price, network and recipient. Queries appear in URLs and must be public information.
+Use a saved MCP quote or redirect the JSON from a free `japan-finance-buy` command to `quote.json`. Recheck it for free with `./node_modules/.bin/japan-finance-buy --quote-file quote.json`. The buyer contacts the seller directly. Inspect the exact question or series, release ID, price, network and recipient. Queries appear in URLs and must be public information.
 
 Only after approval for that purchase, configure `X402_BUYER_PRIVATE_KEY` through a local secret store. Replace both shell variables below with the approved values. Never send keys to MCP or paste them in commands.
 
 ```sh
-npm exec -- japan-finance-buy --quote-file quote.json --buy --release-id "$APPROVED_RELEASE_ID" --max-spend-usdc "$APPROVED_LIMIT"
+./node_modules/.bin/japan-finance-buy --quote-file quote.json --buy --release-id "$APPROVED_RELEASE_ID" --max-spend-usdc "$APPROVED_LIMIT"
 ```
 
 The buyer verifies the live quote before a new signature. It passes the seller's public Bazaar declaration to the x402 SDK. The payment includes the public request URL. It saves encrypted purchase state under `~/.x402-japan-finance` by default. Keep the same private `X402_BUYER_STATE_DIR` for each wallet. A repeated purchase returns the saved report. If delivery is uncertain, preserve the quote and state, and repeat the same command with `--resume` to reuse the original signature. Never sign a replacement while settlement is uncertain.
@@ -157,9 +163,9 @@ The MCP server is read-only. It sends the query to the [Japan Financial Data API
 Use one persistent private state directory per buyer and one opaque installation ID across runs. For example, run this on Japanese banking days from an existing scheduler.
 
 ```sh
-npm exec -- japan-financial-watch --offer curve --integration yen-daily --min-move-bp 5 --max-spend-usdc 0.005
+./node_modules/.bin/japan-financial-watch --offer curve --integration yen-daily --min-move-bp 5 --max-spend-usdc 0.005
 ```
 
-The watcher needs an explicit `--buy` flag and a locally configured Base wallet to pay. Get the buyer's approval for the product, amount and frequency first. The cap applies per invocation. A saved release is reused. If a payment is interrupted, follow the [recovery instructions](skills/japan-financial-watch/SKILL.md) and keep the original authorization private. Never create a replacement payment for an uncertain result.
+The watcher needs an explicit `--buy` flag and a locally configured Base wallet to pay. Get the buyer's approval for the product, amount and frequency first. The cap applies per invocation. A saved release is reused. If a payment is interrupted, keep the same offer, cap, integration ID, wallet and private state directory. Recover with the original release ID using `--buy --resume RELEASE_ID`. Keep the original authorization private. Never create a replacement payment for an uncertain result.
 
 For custom integrations see the [catalog](https://x402-boj-macro-snapshot.vercel.app/agents.json) and [OpenAPI](https://x402-boj-macro-snapshot.vercel.app/openapi.json). Verify the current quote before signing.

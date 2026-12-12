@@ -83,6 +83,11 @@ const tools = [
   },
 ];
 
+for (const spec of tools) {
+  spec.inputSchema.properties.summaryOnly = { type: "boolean", description:
+    "True returns only verified identifiers, coverage counts and/or indicative prices. Omits free text, URLs, checkout actions and approval files." };
+}
+
 class InputError extends Error {}
 class ServiceError extends Error {}
 const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -402,6 +407,8 @@ async function lookup(action, args, request) {
   if ([ir, stats, filing, guidance, batch].includes(args.product)) {
     result.directCheckout = {
       packageUrl: origin + "/japan-financial-watch.tgz", command: "japan-finance-buy",
+      releasePage: "https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases",
+      installation: "Use a reviewed local client. Verify the intended GitHub release asset digest in isolation before installation. Keep credentials out of that environment.",
       quoteInput: "Save structuredContent as quote.json and pass --quote-file quote.json for a free recheck.",
       requiresBuyerApproval: true, requiredPurchaseFlags: ["--buy", "--release-id", "--max-spend-usdc"],
     };
@@ -418,6 +425,42 @@ async function lookup(action, args, request) {
   };
   return { ...result, walletOptions, releasePrice: { amount: body.price.amount, network, currency: "USDC" },
     unsigned: true, method: "GET", x402Version: 2, scheme: "exact", atomicAmount: amount, asset: usdc, payTo: seller };
+}
+
+// The optional summary is for research agents with no checkout capability.
+// Project typed fields after full verification. Do not copy free text, URLs,
+// commands, questions, wallet actions or externally supplied instructions.
+function summaryFor(action, args, data) {
+  const summary = { summaryOnly: true, paymentMade: false };
+  if (action === "watchlist" || action === "screen") {
+    const plan = action === "watchlist" ? data : data.plan;
+    if (action === "screen") {
+      const { screen, kind, periodStart, periodEnd, considered, evaluated, matched, matchedCodes, excluded } = data;
+      Object.assign(summary, { screen, kind, periodStart, periodEnd, considered, evaluated, matched, matchedCodes, excluded });
+    }
+    if (!plan) return { ...summary, comparison: null };
+    return { ...summary, complete: plan.complete, unavailableCodes: plan.unavailableCodes,
+      sameReportingPeriod: plan.sameReportingPeriod, commonMetrics: plan.commonMetrics,
+      totalUSDC: plan.totalUSDC, network, entries: plan.entries.map(item => {
+        const { code, kind, periodStart, periodEnd, asOf, docId, comparison, availableMetrics, releaseId } = item;
+        return { code, kind, periodStart, periodEnd, asOf, docId, comparison, availableMetrics, releaseId };
+      }) };
+  }
+  const { product, code, series, date, days, docId, codes, kind } = args;
+  const context = { product, code, series, date, days, docId, codes, kind };
+  if (action === "sample") return { ...summary, product, exampleOnly: true, historical: data.historical,
+    releasePrice: { amount: data.releasePrice.amount, currency: "USDC", network } };
+  const available = Boolean(data.purchaseUrl);
+  const release = data.releaseId && releasePattern.test(data.releaseId) ? { releaseId: data.releaseId } : {};
+  if (action === "status" && !available) return { ...summary, ...context, available };
+  const price = { amount: data.releasePrice.amount, currency: "USDC", network };
+  const result = { ...summary, ...context, ...release, available, releasePrice: price };
+  if (action === "quote") {
+    Object.assign(result, { unsigned: true, atomicAmount: data.atomicAmount, asset: usdc, payTo: seller });
+    if (data.priceTrial) result.priceTrial = {
+      endsAt: new Date(data.priceTrial.endsAt).toISOString(), regularPriceUSDC: data.priceTrial.regularPriceUSDC };
+  }
+  return result;
 }
 
 export const versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -440,7 +483,7 @@ export function createSession(request = fetch, { stateless = false } = {}) {
       return reply({
         protocolVersion: versions.includes(params.protocolVersion) ? params.protocolVersion : versions[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.6.0" },
+        serverInfo: { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.7.0" },
         instructions: "Read-only Japan financial data previews and unsigned quotes. Never provide credentials or payment signatures.",
       });
     }
@@ -452,7 +495,14 @@ export function createSession(request = fetch, { stateless = false } = {}) {
       return failure(id, -32602, "Expected a known tool with object arguments");
     }
     try {
-      const data = await lookup(params.name.slice("japan_finance_".length), params.arguments, request);
+      const action = params.name.slice("japan_finance_".length);
+      const { summaryOnly = false, ...args } = params.arguments;
+      validate("summaryOnly must be a boolean", typeof summaryOnly === "boolean");
+      const data = await lookup(action, args, request);
+      if (summaryOnly) {
+        const details = summaryFor(action, args, data);
+        return reply({ content: [{ type: "text", text: JSON.stringify(details) }], structuredContent: details });
+      }
       // Existing buyers save the unmodified watchlist plan as a quote file.
       if (params.name === "japan_finance_watchlist") {
         const { singleFigures, ...plan } = data;
