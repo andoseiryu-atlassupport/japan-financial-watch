@@ -51,7 +51,7 @@ Use the [read-only MCP endpoint](https://x402-boj-macro-snapshot.vercel.app/mcp)
 Install the read-only extension from this repository. Review the permissions when prompted.
 
 ```sh
-gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.9.0
+gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.10.0
 gemini mcp list
 ```
 
@@ -69,6 +69,16 @@ For multiple companies, start with `japan_finance_watchlist` and a list of publi
 
 Wallet-enabled agents can opt in to a separate [x402 MCP endpoint](https://x402-boj-macro-snapshot.vercel.app/mcp/x402) for individual reports. Call `japan_finance_catalog` and `japan_finance_prepare` for free. Review the exact release or date, price, network, token and recipient. Only with buyer authorization, send the returned `next.arguments` to `japan_finance_buy` through an x402-aware client. Sign locally and retain the settlement receipt. Never share a wallet key with a server.
 
+### Ask for one earnings figure in a single paid tool call
+
+On the separate checkout server, `japan_finance_buy_earnings` accepts the ticker and question together. Supply an optional `period` or EDINET `docId` to narrow the selection.
+
+```json
+{"code":"7203.T","question":"How did consolidated operating income change year over year?"}
+```
+
+**This tool can spend funds.** Empty arguments select Toyota consolidated operating income and its year-over-year change for the latest covered period. Use `japan_finance_prepare` for free checks. Before using a payment-enabled client, require buyer approval and enforce the amount, recipient and resource. The unsigned result contains x402 v2 `PaymentRequired` in both text and structured data. A wallet can sign and repeat the same tool and arguments with the payload in `_meta["x402/payment"]`. Save the answer and the receipt in `_meta["x402/payment-response"]`. If the response is lost, check the original payment and never sign a replacement for an uncertain result.
+
 ## Quotes for agents with a wallet
 
 The read-only `japan_finance_quote` tool accepts these requests without a wallet or a key.
@@ -82,7 +92,7 @@ The read-only `japan_finance_quote` tool accepts these requests without a wallet
 
 For reports, add the `releaseId` from status or a watchlist entry. Check the issuer, scope, date, currency, network, destination and amount against the approved request. A guidance batch covers the verified matches shown in the quote. A filing quote covers one issuer.
 
-After approval, use **one** wallet route. An x402 MCP client can pass `walletOptions.mcpX402.arguments` to `japan_finance_buy` on the separate checkout server above. An agent already using [AgentCash](https://agentcash.dev/docs/tools/fetch) can pass `walletOptions.agentCash.arguments` to its `fetch` tool. That call can spend funds. Its `maxAmount` is the individual price in USD. Check the aggregate budget independently and save the receipt. If a request times out, check the original transaction before attempting recovery.
+After approval, use **one** wallet route. An x402 MCP client can pass `walletOptions.mcpX402.arguments` to `japan_finance_buy` on the separate checkout server above. An agent with [Coinbase Wallet MCP](https://docs.cdp.coinbase.com/ai-agents/coinbase-for-agents/wallet-mcp#pay-for-apis-with-x402) can inspect the same URL for free with `probe_x402_response` and `walletOptions.coinbaseWallet.probe.arguments`. If approved, use the live `initiate_x402_request` schema to enforce `maxPayment` at the stated USDC ceiling. Initiation may pay immediately. An agent already using [AgentCash](https://agentcash.dev/docs/tools/fetch) can pass `walletOptions.agentCash.arguments` to its `fetch` tool. That call can spend funds. Its `maxAmount` is the individual price in USD. Check the aggregate budget independently and save the receipt. If a request times out, check the original transaction before attempting recovery.
 
 Agents using [A2A](https://x402-boj-macro-snapshot.vercel.app/.well-known/agent-card.json) can send “Compare Toyota and Honda interim filings” for a free two-company plan.
 
@@ -92,7 +102,7 @@ For a coverage and price summary with no checkout actions, use the free [researc
 
 ### Optional local client for operators
 
-Use Node.js 22 or newer. Review the source and dependencies of [v1.9.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.9.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.9.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
+Use Node.js 22 or newer. Review the source and dependencies of [v1.10.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.10.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.10.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
 
 Install only the verified local archive. The examples use a local executable and require no credentials for a free check.
 

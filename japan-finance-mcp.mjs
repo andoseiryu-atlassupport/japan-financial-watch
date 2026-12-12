@@ -449,10 +449,14 @@ async function lookup(action, args, request) {
       requiresBuyerApproval: true, requiredPurchaseFlags: ["--buy", "--release-id", "--max-spend-usdc"],
     };
   }
-  // Only after validating the exact release URL and challenge. Neither option
+  // Only after validating the exact release URL and challenge. No option
   // invokes a wallet, grants approval, or carries instructions from the server.
   const walletOptions = {
     requiresBuyerApproval: true, chooseOne: true,
+    coinbaseWallet: {
+      probe: { tool: "probe_x402_response", arguments: { url: result.purchaseUrl, method: "GET" } },
+      ceilingUSDC: body.price.amount, scheme: "exact", readLiveSchema: true,
+    },
     mcpX402: { server: origin + "/mcp/x402", tool: "japan_finance_buy",
       arguments: { product: args.product, purchaseUrl: result.purchaseUrl, amountAtomic: amount } },
     agentCash: { tool: "fetch", arguments: { url: result.purchaseUrl, method: "GET",
@@ -510,7 +514,7 @@ const failure = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, mes
 export const modernVersion = "2026-07-28";
 export const httpVersions = [modernVersion, ...versions.slice(0, 3)];
 export const versionField = "io.modelcontextprotocol/protocolVersion";
-const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.9.0" };
+const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.10.0" };
 const readInstructions = "Read-only Japan financial data previews and unsigned quotes. Never provide credentials or payment signatures.";
 
 export function withDiscovery(handler, serverInfo, instructions, { http = true, checkout = false } = {}) {
@@ -526,7 +530,8 @@ export function withDiscovery(handler, serverInfo, instructions, { http = true, 
       return failure(id, -32602, "Expected object parameters");
     }
     const meta = params._meta ?? {};
-    if (meta["x402/payment"] !== undefined && !(checkout && method === "tools/call" && params.name === "japan_finance_buy")) {
+    const paid = params.name === "japan_finance_buy" || params.name === "japan_finance_buy_earnings";
+    if (meta["x402/payment"] !== undefined && !(checkout && method === "tools/call" && paid)) {
       return failure(id, -32602, "Unexpected payment on a free request");
     }
     const requested = meta[versionField];
