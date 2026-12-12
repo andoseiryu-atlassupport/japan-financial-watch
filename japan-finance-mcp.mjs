@@ -23,17 +23,43 @@ const filingMetrics = ["revenue", "operatingProfit", "profitAttributableToOwners
 const maxFilings = 10;
 const reports = ["jgb-curve-change", "jgb-auction-calendar", "japan-fx-reserves", "japan-bond-market-brief", ir, stats, guidance, batch];
 const codes = ["6098", "6758", "6857", "6902", "7203", "7267", "7974", "8001", "8035", "9432"];
+// The ten issuer PDFs stay on their existing sources. For these other
+// companies only a filing in the EDINET pilot can answer a one-figure query.
+export const filingOnlyCodes = Object.freeze(["2371", "285A", "4194", "4568", "5334", "6146", "6532",
+  "6535", "6622", "6701", "6702", "6778", "6861", "7259", "9022", "9602", "9715"]);
+export const tokyoTickerPattern = "^(?:(?:TSE:|JPX:)[0-9][0-9A-Z]{3}|[0-9][0-9A-Z]{3}(?:\\.T)?)$";
+const symbol = new RegExp(tokyoTickerPattern);
+export function tokyoCode(input) {
+  if (typeof input !== "string" || !/^[a-zA-Z0-9.:]{4,8}$/.test(input)) return null;
+  const value = input.toUpperCase();
+  if (!symbol.test(value)) return null;
+  return value.replace(/^(?:TSE:|JPX:)|\.T$/g, "");
+}
+
+// Only a filing-only ticker may expand to a document. Never replace a file,
+// period or issuer supplied by the buyer. Rebuild the exact quote locally.
+export function pinFilingQuery(query, data) {
+  if (query.product !== ir || query.docId !== undefined || !filingOnlyCodes.includes(query.code)) return query;
+  check(data.source === "EDINET" && data.code === query.code
+    && typeof data.docId === "string" && /^S[A-Z0-9]{7}$/.test(data.docId)
+    && typeof data.periodEnd === "string" && datePattern.test(data.periodEnd)
+    && data.period === data.periodEnd.slice(0, 7)
+    && (!query.period || query.period === "latest" || query.period === data.period));
+  return { ...query, docId: data.docId, period: data.period };
+}
+
 const series = ["cpi-headline-yoy", "cpi-core-yoy", "cpi-core-core-yoy", "real-gdp-qoq", "real-gdp-annualized",
   "unemployment-rate", "employment"];
 const periodPattern = /^(?:latest|20\d{2}-(?:03|06|09|12))$/;
+const filingPeriod = /^(?:latest|20\d{2}-(?:0[1-9]|1[0-2]))$/;
 const datePattern = /^20\d{2}-\d{2}-\d{2}$/;
 const releasePattern = /^[0-9a-f]{32}$/;
 const fields = {
-  code: { type: "string", pattern: filingCode.source, description: "Japanese security code. Required for EDINET. For EDINET figures include docId. Issuer PDFs and single guidance require one of " + codes.join(", ") + "." },
+  code: { type: "string", pattern: tokyoTickerPattern, description: "Use a security code such as 7203. Earnings and EDINET accept 7203.T or TSE:7203 too. Earnings can find an EDINET filing by code, e.g. 285A or 6861. Set docId to specify an exact filing. Issuer PDFs and single guidance cover " + codes.join(", ") + "." },
   codes: { type: "array", items: { type: "string", enum: codes }, minItems: 4, maxItems: 10, uniqueItems: true,
     description: "Only for a guidance revision batch. Omit to check all tracked issuers. Review matches before approving." },
   kind: { type: "string", enum: filingKinds, description: "EDINET filing only. Omit for latest of either kind." },
-  period: { type: "string", pattern: periodPattern.source, description: "Earnings period end YYYY-MM, default latest." },
+  period: { type: "string", pattern: filingPeriod.source, description: "Earnings period end YYYY-MM. Defaults to latest in the covered sources. Issuer PDFs require a calendar quarter end." },
   docId: { type: "string", pattern: "^S[A-Z0-9]{7}$", description: "For japan-ir-evidence only. Use the code and docId from an EDINET screen or watchlist to ask about one reported revenue or operating income figure." },
   question: { type: "string", minLength: 1, maxLength: 280, description:
     "For earnings PDFs, ask about revenue, operating income, capex or a YoY change in Japanese or English. Questions are public URL parameters." },
@@ -62,8 +88,8 @@ const tools = [
     name: "japan_finance_watchlist",
     description: "Compare Japanese stocks using EDINET filings (有価証券報告書・半期報告書). Check 1–10 codes for free. See reporting periods, available earnings metrics, filing IDs and total Base USDC cost before buying. For a single figure use japan_finance_status with product japan-ir-evidence, code, docId and a question. This tool cannot pay.",
     inputSchema: { type: "object", properties: {
-      codes: { type: "array", items: { type: "string", pattern: filingCode.source }, minItems: 1, maxItems: maxFilings,
-        uniqueItems: true, description: "Public securities codes such as 7203 and 7267. Visible in request URLs." },
+      codes: { type: "array", items: { type: "string", pattern: tokyoTickerPattern }, minItems: 1, maxItems: maxFilings,
+        uniqueItems: true, description: "Tokyo tickers such as 7203.T, TSE:7267 and 285A. Visible in request URLs." },
       kind: { type: "string", enum: filingKinds, description: "Annual or interim. Omit for the latest available filing of either kind." },
     }, required: ["codes"], additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -76,7 +102,7 @@ const tools = [
       kind: { type: "string", enum: filingKinds },
       periodStart: { type: "string", pattern: datePattern.source, description: "First day of the fiscal period, e.g. 2026-04-01." },
       periodEnd: { type: "string", pattern: datePattern.source, description: "Last day of the fiscal period, e.g. 2026-09-30." },
-      codes: { type: "array", items: { type: "string", pattern: filingCode.source }, minItems: 1, maxItems: maxFilings,
+      codes: { type: "array", items: { type: "string", pattern: tokyoTickerPattern }, minItems: 1, maxItems: maxFilings,
         uniqueItems: true, description: "Optional 1–10 public codes. Omit to screen the catalog." },
     }, required: ["screen", "kind", "periodStart", "periodEnd"], additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -146,7 +172,9 @@ export function queryFor(action, args) {
   if (product === ir) {
     if (docId !== undefined) {
       validate("EDINET figures require a code, filing ID and valid reporting month.", typeof code === "string" && filingCode.test(code)
-        && /^S[A-Z0-9]{7}$/.test(docId) && /^(?:latest|20\d{2}-(?:0[1-9]|1[0-2]))$/.test(period));
+        && /^S[A-Z0-9]{7}$/.test(docId) && filingPeriod.test(period));
+    } else if (filingOnlyCodes.includes(code)) {
+      validate("Use latest or the EDINET reporting month.", filingPeriod.test(period));
     } else validate("Earnings PDFs require a supported code and quarter end", codes.includes(code) && periodPattern.test(period));
     const normalized = question?.normalize("NFKC").trim();
     validate("Supply one brief public earnings question", normalized && normalized.length <= 280 && question.length <= 280
@@ -325,7 +353,7 @@ async function lookup(action, args, request) {
     const data = await (await get(watchlistUrl(selection), 200)).json();
     return { ...watchlistPlan(selection, data), singleFigures: singleFigureChecks(data.entries) };
   }
-  const params = queryFor(action, args);
+  let params = queryFor(action, args);
   const base = origin + "/api/jp-data/" + args.product;
   if (action === "sample") {
     const sampleUrl = base + "/sample?" + params;
@@ -361,11 +389,19 @@ async function lookup(action, args, request) {
     if (args.product === filing && action === "status" && data.singleFigure) {
       result.singleFigure = singleFigureChecks([data])[0];
     }
+    const pinned = pinFilingQuery(args, data);
+    if (pinned !== args) {
+      check(data.coverage === "pilot_catalog");
+      args = pinned;
+      params = queryFor(action, args);
+      result.statusUrl = base + "/status?" + params;
+    }
     if (args.product === ir && args.docId) {
       check(data.source === "EDINET" && data.code === args.code && data.docId === args.docId
         && datePattern.test(data.periodEnd) && data.period === data.periodEnd.slice(0, 7)
         && (!args.period || args.period === "latest" || args.period === data.period));
       result.source = "EDINET";
+      result.coverage = "pilot_catalog";
     }
     if (data.purchaseUrl === null && !data.releaseId) {
       if (action === "status") return { ...result, purchaseUrl: null };
@@ -455,6 +491,10 @@ function summaryFor(action, args, data) {
   if (action === "status" && !available) return { ...summary, ...context, available };
   const price = { amount: data.releasePrice.amount, currency: "USDC", network };
   const result = { ...summary, ...context, ...release, available, releasePrice: price };
+  if (product === ir && data.source === "EDINET") {
+    Object.assign(result, { source: "EDINET", coverage: "pilot_catalog", docId: data.docId,
+      period: data.period, periodEnd: data.periodEnd });
+  }
   if (action === "quote") {
     Object.assign(result, { unsigned: true, atomicAmount: data.atomicAmount, asset: usdc, payTo: seller });
     if (data.priceTrial) result.priceTrial = {
@@ -470,7 +510,7 @@ const failure = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, mes
 export const modernVersion = "2026-07-28";
 export const httpVersions = [modernVersion, ...versions.slice(0, 3)];
 export const versionField = "io.modelcontextprotocol/protocolVersion";
-const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.8.0" };
+const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.9.0" };
 const readInstructions = "Read-only Japan financial data previews and unsigned quotes. Never provide credentials or payment signatures.";
 
 export function withDiscovery(handler, serverInfo, instructions, { http = true, checkout = false } = {}) {
@@ -537,6 +577,12 @@ export function createSession(request = fetch, { stateless = false } = {}) {
       const action = params.name.slice("japan_finance_".length);
       const { summaryOnly = false, ...args } = params.arguments;
       validate("summaryOnly must be a boolean", typeof summaryOnly === "boolean");
+      if (args.code !== undefined && [ir, filing, guidance].includes(args.product)) {
+        args.code = tokyoCode(args.code);
+      }
+      if (Array.isArray(args.codes) && (action === "watchlist" || action === "screen")) {
+        args.codes = args.codes.map(tokyoCode);
+      }
       const data = await lookup(action, args, request);
       if (summaryOnly) {
         const details = summaryFor(action, args, data);
