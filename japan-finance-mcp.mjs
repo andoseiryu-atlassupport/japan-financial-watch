@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Read-only MCP tools shared by the local stdio and hosted HTTP transports.
+import { createHash } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
@@ -11,6 +12,11 @@ const seller = "0x4f0a582068729204d96827febd5c7d47b7874d5c";
 const ir = "japan-ir-evidence";
 const stats = "japan-stat-release-diff";
 const bank = "bank-month-end";
+const filing = "disclosure-diff";
+const filingCode = /^[0-9][0-9A-Z]{3}$/;
+const filingKinds = ["interim", "annual"];
+const filingMetrics = ["revenue", "operatingProfit", "profitAttributableToOwners"];
+const maxFilings = 10;
 const reports = ["jgb-curve-change", "jgb-auction-calendar", "japan-fx-reserves", "japan-bond-market-brief", ir, stats];
 const codes = ["6098", "6758", "6857", "6902", "7203", "7267", "7974", "8001", "8035", "9432"];
 const series = ["cpi-headline-yoy", "cpi-core-yoy", "cpi-core-core-yoy", "real-gdp-qoq", "real-gdp-annualized",
@@ -43,6 +49,16 @@ const tools = [
     date: { type: "string", pattern: datePattern.source, description: "Bank month-end only. Defaults to today in Tokyo." },
     releaseId: { type: "string", pattern: releasePattern.source, description: "Optional expected release for reports, excluding bank-month-end." },
   }),
+  {
+    name: "japan_finance_watchlist",
+    description: "Compare Japanese stocks using EDINET filings (有価証券報告書・半期報告書). Check 1–10 codes for free. See reporting periods, available earnings metrics, filing IDs and total Base USDC cost before buying. Each report is a separate purchase. This tool cannot pay.",
+    inputSchema: { type: "object", properties: {
+      codes: { type: "array", items: { type: "string", pattern: filingCode.source }, minItems: 1, maxItems: maxFilings,
+        uniqueItems: true, description: "Public securities codes such as 7203 and 7267. Visible in request URLs." },
+      kind: { type: "string", enum: filingKinds, description: "Annual or interim. Omit for the latest available filing of either kind." },
+    }, required: ["codes"], additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  },
 ];
 
 class InputError extends Error {}
@@ -105,9 +121,69 @@ function atomic(price) {
   return amount.toString();
 }
 
+function watchlistQuery(args) {
+  const { codes, kind } = args;
+  validate("Supply 1–10 distinct public securities codes and an optional annual or interim kind.",
+    Object.keys(args).every(key => key === "codes" || key === "kind")
+    && Array.isArray(codes) && codes.length > 0 && codes.length <= maxFilings
+    && codes.every(code => typeof code === "string" && filingCode.test(code))
+    && new Set(codes).size === codes.length && (kind === undefined || filingKinds.includes(kind)));
+  return { codes: [...codes].sort(), ...(kind && { kind }) };
+}
+
+function watchlistUrl({ codes, kind }) {
+  return origin + "/api/jp-data/disclosure-watchlist?" + new URLSearchParams({ codes: codes.join(","), ...(kind && { kind }) });
+}
+
+// Rebuild every URL from public codes and release IDs. The digest binds the entire
+// selection to one approval even when a saved plan comes from an external MCP host.
+export function watchlistPlan(args, data) {
+  const selection = watchlistQuery(args);
+  const { codes, kind } = selection;
+  check(Array.isArray(data.entries) && Array.isArray(data.unavailableCodes)
+    && data.entries.length + data.unavailableCodes.length === codes.length);
+  const unavailableCodes = [...data.unavailableCodes].sort();
+  const available = codes.filter(code => !unavailableCodes.includes(code));
+  check(available.length === data.entries.length);
+  const entries = available.map(code => {
+    const item = data.entries.find(value => value?.code === code);
+    check(item?.product === filing && filingKinds.includes(item.kind) && (!kind || item.kind === kind)
+      && typeof item.issuer === "string" && item.issuer.trim() && item.issuer.length <= 240
+      && !/[\x00-\x1f\x7f]/.test(item.issuer)
+      && ["year_over_year", "correction"].includes(item.comparison)
+      && typeof item.docId === "string" && /^S[A-Z0-9]{7}$/.test(item.docId)
+      && typeof item.releaseId === "string" && releasePattern.test(item.releaseId)
+      && [item.periodStart, item.periodEnd, item.asOf].every(value => typeof value === "string" && datePattern.test(value)
+        && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().startsWith(value))
+      && item.periodStart < item.periodEnd && item.periodEnd <= item.asOf
+      && Array.isArray(item.availableMetrics) && item.availableMetrics.length > 0
+      && item.availableMetrics.every(metric => filingMetrics.includes(metric))
+      && new Set(item.availableMetrics).size === item.availableMetrics.length && atomic(item.releasePrice) === "200000");
+    const params = new URLSearchParams({ code, ...(kind && { kind }), releaseId: item.releaseId, via: "watchlist" });
+    const purchaseUrl = origin + "/api/jp-data/" + filing + "?" + params;
+    check(item.purchaseUrl === purchaseUrl);
+    return { product: filing, code, issuer: item.issuer, kind: item.kind, comparison: item.comparison,
+      periodStart: item.periodStart, periodEnd: item.periodEnd, asOf: item.asOf, docId: item.docId,
+      availableMetrics: item.availableMetrics, releaseId: item.releaseId, purchaseUrl,
+      releasePrice: { amount: "0.20", currency: "USDC", network }, atomicAmount: "200000" };
+  });
+  check(new Set(entries.map(e => e.releaseId)).size === entries.length);
+  const total = entries.reduce((sum, entry) => sum + BigInt(entry.atomicAmount), 0n);
+  const complete = unavailableCodes.length === 0;
+  const plan = { product: filing, unsigned: true, selection, statusUrl: watchlistUrl(selection), complete,
+    unavailableCodes, entries, network, asset: usdc, payTo: seller, scheme: "exact", x402Version: 2,
+    commonMetrics: complete ? filingMetrics.filter(key => entries.every(item => item.availableMetrics.includes(key))) : [],
+    totalAtomicAmount: total.toString(), totalUSDC: (Number(total) / 1e6).toFixed(2),
+    sameReportingPeriod: entries.length > 0 && entries.every(entry => entry.kind === entries[0].kind
+      && entry.periodStart === entries[0].periodStart && entry.periodEnd === entries[0].periodEnd
+      && entry.comparison === entries[0].comparison) };
+  const planId = complete ? createHash("sha256").update(JSON.stringify(plan)).digest("hex") : null;
+  return { ...plan, planId, nextStep: complete
+    ? "Review each issuer, reporting period and metric. Save this plan as JSON. Only after buyer approval use japan-finance-buy with --quote-file, --buy, --plan-id and --max-spend-usdc. Charges settle separately."
+    : "Some filings are unavailable. No purchase is enabled. Revise your selection and check again." };
+}
+
 async function lookup(action, args, request) {
-  const params = queryFor(action, args);
-  const base = origin + "/api/jp-data/" + args.product;
   const signal = AbortSignal.timeout(30_000);
   const get = async (url, status) => {
     const response = await request(url, {
@@ -117,6 +193,13 @@ async function lookup(action, args, request) {
       + (response.status === 409 ? ". Check the release again." : ". No payment was made."));
     return response;
   };
+  if (action === "watchlist") {
+    const selection = watchlistQuery(args);
+    const data = await (await get(watchlistUrl(selection), 200)).json();
+    return watchlistPlan(selection, data);
+  }
+  const params = queryFor(action, args);
+  const base = origin + "/api/jp-data/" + args.product;
   if (action === "sample") {
     const sampleUrl = base + "/sample?" + params;
     const data = await (await get(sampleUrl, 200)).json();
@@ -211,7 +294,7 @@ export function createSession(request = fetch, { stateless = false } = {}) {
       return reply({
         protocolVersion: versions.includes(params.protocolVersion) ? params.protocolVersion : versions[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.1.0" },
+        serverInfo: { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.2.0" },
         instructions: "Read-only Japan financial data previews and unsigned quotes. Never provide credentials or payment signatures.",
       });
     }

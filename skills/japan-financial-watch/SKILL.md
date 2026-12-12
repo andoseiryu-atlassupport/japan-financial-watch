@@ -1,6 +1,6 @@
 ---
 name: japan-financial-watch
-description: Check Japanese earnings PDFs, GDP and CPI revisions, JGB yields and auctions, FX reserves, TONA and bank month-end dates. Get free MCP quotes and make buyer-authorized x402 purchases in Base USDC. 日本株の決算資料、経済指標の前回公表との差、日本国債の利回り・入札予定、外貨準備高、銀行の月末営業日。
+description: Compare Japanese stocks using EDINET filings, check earnings PDFs, GDP and CPI revisions, JGB yields and auctions, FX reserves, TONA and bank month-end dates. Get free MCP quotes and make buyer-authorized x402 purchases in Base USDC. 日本株の決算資料、半期報告書の業績比較、経済指標の改定、国債利回り、外貨準備、銀行営業日。
 ---
 
 # Monitor Japanese financial releases
@@ -34,6 +34,12 @@ Read the JSON result before proceeding.
 - `already_purchased` returns the saved report path. For auctions, filter the saved rows to dates on or after today in Tokyo. A past auction dropping off the list does not trigger another purchase.
 - `below_threshold`, `no_upcoming_auctions` and `budget_exceeded` require no payment. Keep the approved cap unchanged.
 - For `awaiting_final`, use `nextExpectedAt` if available. On `try_status_again`, wait at least `retryAfterSeconds`. Respect `checkAgainAfterSeconds` as a minimum interval for subsequent checks.
+
+## Compare EDINET filings
+
+Use `japan_finance_watchlist` on the read-only [MCP server](https://x402-boj-macro-snapshot.vercel.app/mcp) with 1–10 public codes such as `{"codes":["7203","7267","6902"],"kind":"interim"}`. Save `structuredContent` to `plan.json`. The same free check is available via `npm exec -- japan-finance-buy --product disclosure-diff --codes 7203,7267,6902 --kind interim`. Codes are sent in URLs. Inspect the issuers, filing periods, comparison type, available metrics and total cost. Each report costs 0.20 USDC. Stop if any code is missing.
+
+Only after approval of the exact plan and total, run `npm exec -- japan-finance-buy --quote-file plan.json --buy --plan-id APPROVED_ID --max-spend-usdc APPROVED_TOTAL` with the local wallet. Charges settle separately. Retain the plan and encrypted state. On uncertain delivery repeat with `--resume` to reuse existing signatures. Check which codes remain unsent before continuing the same approved purchase. Reuse completed reports. Cite EDINET links from `comparisonRows` and the full reports. Compare only matching periods and distinguish corrections from year-over-year changes.
 
 ## Check Japanese earnings, GDP or CPI
 

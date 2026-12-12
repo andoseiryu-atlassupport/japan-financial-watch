@@ -1,8 +1,8 @@
 # Japan Financial Watch
 
-Find the page behind a figure in a Japanese earnings PDF or compare two official economic releases. A free check shows coverage and price. Buy the source-linked answer directly in Base USDC with x402. The watcher also monitors JGB yields and auctions, foreign reserves and TONA.
+Compare Japanese companies' reported earnings across EDINET filings, find the page behind a figure in an earnings PDF or compare two official economic releases. Check coverage and price for free. Use Base USDC with x402 for approved purchases. The watcher also monitors JGB yields and auctions, foreign reserves and TONA.
 
-日本株の決算資料から数値と根拠ページを調べたり、日本のGDPやCPIの前回公表値との差を確認したりできます。対象範囲と見積もりは無料です。購入には対象版と料金の承認が必要です。
+日本株の決算資料から数値と根拠ページを調べ、EDINETの半期報告書や有価証券報告書で複数社の業績を比較できます。GDPやCPIの前回公表値との差にも対応します。対象範囲と見積もりは無料です。
 
 ## Connect an MCP client
 
@@ -11,6 +11,10 @@ Use Streamable HTTP at `https://x402-boj-macro-snapshot.vercel.app/mcp`. No inst
 1. Call `japan_finance_sample` with `{"product":"japan-ir-evidence"}` or `{"product":"japan-stat-release-diff"}`.
 2. Choose a current question or series from `nextSteps`. Call the specified `japan_finance_status` tool with its `arguments`. Check the reporting period and availability.
 3. Pass those arguments and the returned `releaseId` to `japan_finance_quote`. Save the unsigned `structuredContent` as `quote.json` to use the direct buyer.
+
+For multiple companies, start with `japan_finance_watchlist` and a list of public securities codes. See the [EDINET comparison](#compare-japanese-companies) below.
+
+Wallet-enabled agents can opt in to a separate [x402 MCP endpoint](https://x402-boj-macro-snapshot.vercel.app/mcp/x402) for individual reports. Call `japan_finance_catalog` and `japan_finance_prepare` for free. Review the exact release or date, price, network, token and recipient. Only with buyer authorization, send the returned `next.arguments` to `japan_finance_buy` through an x402-aware client. Sign locally and retain the settlement receipt. Never share a wallet key with a server.
 
 ## Get a free result
 
@@ -26,6 +30,25 @@ npm exec -- japan-financial-watch --offer curve --min-move-bp 5
 ```
 
 Each command returns JSON with the latest release information. Use the [checksum](https://x402-boj-macro-snapshot.vercel.app/japan-financial-watch.tgz.sha256) to verify a downloaded archive. See the [agent skill](skills/japan-financial-watch/SKILL.md) for scheduling, buyer limits and recovery.
+
+## Compare Japanese companies
+
+Which Japanese car manufacturers and suppliers grew operating profit year over year? Check Toyota, Honda, DENSO, Aisin and Niterra in one free call. Choose the codes you need. Each issuer costs 0.20 USDC, so five reports cost 1.00 USDC. The [free filing sample](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/disclosure-sample) shows how to cite a metric.
+
+```sh
+npm exec -- japan-finance-buy --product disclosure-diff --codes 7203,7267,6902,7259,5334 --kind interim > plan.json
+npm exec -- japan-finance-buy --quote-file plan.json
+```
+
+Alternatively, save the `structuredContent` from `japan_finance_watchlist` with `{"codes":["7203","7267","6902","7259","5334"],"kind":"interim"}` as `plan.json`. Use 1–10 public codes. They appear in request URLs. Review the filing date and period, `commonMetrics`, `sameReportingPeriod` and `totalUSDC`. If any code is missing the buyer cannot sign the plan. Compare year-over-year changes and corrections separately.
+
+After approval for the exact plan, set `X402_BUYER_PRIVATE_KEY` through a local secret store. Supply the approved `planId` and a spending limit covering the whole selection.
+
+```sh
+npm exec -- japan-finance-buy --quote-file plan.json --buy --plan-id "$APPROVED_PLAN_ID" --max-spend-usdc "$APPROVED_TOTAL"
+```
+
+The buyer checks all unpaid quotes first. Each filing settles separately. A later failure can leave earlier purchases complete. Keep the same wallet, plan and private state directory. Repeat the approved command with `--resume` to recover pending payments using their original signatures. Review `unsentCodes` before running the approved command again without `--resume`. Completed releases are reused. The final JSON contains each report and its transaction. For matching periods and comparison types, `comparisonRows` gives one row per issuer and common metric, with yen amounts, changes and source links.
 
 ## Buy an earnings answer or economic release comparison
 
@@ -59,6 +82,7 @@ Point your client to the installed script. Replace the path below with the absol
 | `japan_finance_sample` | `{"product":"japan-ir-evidence"}` | A historical answer with the official PDF page |
 | `japan_finance_status` | `{"product":"japan-stat-release-diff","series":"cpi-core-yoy"}` | The current and previous release dates and a purchase URL when available |
 | `japan_finance_quote` | `{"product":"japan-ir-evidence","code":"6758","period":"latest","question":"What was consolidated revenue, and the year-over-year change?"}` | Verified Base USDC terms and a URL for a separate x402 client |
+| `japan_finance_watchlist` | `{"codes":["7203","7267"],"kind":"interim"}` | Free EDINET comparison plan with available metrics, filing periods and total cost |
 
 The MCP server is read-only. It sends the query to the [Japan Financial Data API](https://x402-boj-macro-snapshot.vercel.app/llms.txt). Keep personal data, secrets and wallet keys out of queries.
 

@@ -6,12 +6,12 @@ import { lstat, mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { parseArgs } from "node:util";
+import { isDeepStrictEqual, parseArgs } from "node:util";
 import { x402Client } from "@x402/core/client";
 import { decodePaymentRequiredHeader, decodePaymentResponseHeader, decodePaymentSignatureHeader, encodePaymentSignatureHeader } from "@x402/core/http";
 import { registerExactEvmScheme } from "@x402/evm/exact/client";
 import { privateKeyToAccount } from "viem/accounts";
-import { createSession } from "./japan-finance-mcp.mjs";
+import { createSession, watchlistPlan } from "./japan-finance-mcp.mjs";
 
 const root = "https://x402-boj-macro-snapshot.vercel.app/api/jp-data/";
 const network = "eip155:8453";
@@ -19,12 +19,16 @@ const usdc = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const seller = "0x4f0a582068729204d96827febd5c7d47b7874d5c";
 const ir = "japan-ir-evidence";
 const stats = "japan-stat-release-diff";
+const filing = "disclosure-diff";
 const help = [
   'japan-finance-buy --product japan-ir-evidence --code 7203 --period latest --question "How did operating income change?"',
   "japan-finance-buy --product japan-stat-release-diff --series cpi-core-yoy",
+  "japan-finance-buy --product disclosure-diff --codes 7203,7267,6902 --kind interim",
   "japan-finance-buy --quote-file quote.json",
   "The default is a free unsigned quote. Questions appear in URLs. Use public information only.",
   "To pay, set X402_BUYER_PRIVATE_KEY locally and append --buy --release-id ID --max-spend-usdc AMOUNT.",
+  "For EDINET, save the free plan. Use --quote-file FILE --buy --plan-id ID --max-spend-usdc TOTAL only after approval.",
+  "EDINET reports settle separately. --resume recovers pending signatures only. Re-run the approved plan to finish unsent items.",
   "For an interrupted purchase repeat the same arguments with --resume, wallet and state directory.",
   "Preserve X402_BUYER_STATE_DIR (default ~/.x402-japan-finance) to avoid duplicate payments.",
 ].join("\n");
@@ -76,12 +80,17 @@ async function importQuote(path) {
     requireThat(info.isFile() && info.size <= 1024 * 1024);
     const file = JSON.parse((await readFile(path, "utf8")).replace(/^\uFEFF/, ""));
     const quote = file.result?.structuredContent ?? file.structuredContent ?? file;
+    if (quote.product === filing) {
+      const plan = watchlistPlan(quote.selection, quote);
+      requireThat(isDeepStrictEqual(plan, quote));
+      return { plan };
+    }
     const params = new URL(quote.purchaseUrl).searchParams;
     const query = normalize({ ...Object.fromEntries(params), product: quote.product });
     validateQuote(quote, query, quote.releaseId);
     return { query, quote };
   } catch {
-    throw new CheckoutError("Invalid --quote-file. Save an unsigned japan_finance_quote result or free CLI output.");
+    throw new CheckoutError("Invalid --quote-file. Save an unsigned japan_finance_quote, japan_finance_watchlist or free CLI result.");
   }
 }
 
@@ -98,6 +107,10 @@ async function liveQuote(query, releaseId, fetchQuote) {
   } });
   const quote = response.result?.structuredContent;
   requireThat(quote && header, response.error?.message ?? response.result?.content?.[0]?.text ?? "Could not obtain a verified quote.");
+  return { quote, terms: checkedTerms(quote, header) };
+}
+
+function checkedTerms(quote, header) {
   const required = decodePaymentRequiredHeader(header);
   const terms = required.accepts[0];
   requireThat(required.x402Version === 2 && required.resource?.url === quote.purchaseUrl && required.accepts.length === 1
@@ -106,7 +119,7 @@ async function liveQuote(query, releaseId, fetchQuote) {
     && terms.extra?.name === "USD Coin" && terms.extra.version === "2"
     && (terms.extra.assetTransferMethod ?? "eip3009") === "eip3009"
     && Number.isSafeInteger(terms.maxTimeoutSeconds) && terms.maxTimeoutSeconds > 0 && terms.maxTimeoutSeconds <= 300);
-  return { quote, terms };
+  return terms;
 }
 
 // A pending signature is a bearer credential even after settlement. Authenticate and
@@ -158,6 +171,28 @@ async function purchaseState(dir, id, privateKey) {
   return { read, reserve: write, complete: value => write(() => value, true) };
 }
 
+async function signAndDeliver(request, quote, terms, wallet, state) {
+  const { header } = await state.reserve(async () => {
+    const client = registerExactEvmScheme(new x402Client(), { signer: wallet });
+    const payload = await client.createPaymentPayload({ x402Version: 2, resource: { url: quote.purchaseUrl }, accepts: [terms] });
+    return { quote, header: encodePaymentSignatureHeader(payload) };
+  });
+  return deliver(request, quote, header, wallet, state);
+}
+
+function matchesRelease(quote, { product, data, sources }) {
+  const params = new URL(quote.purchaseUrl).searchParams;
+  if (product !== quote.product || !Array.isArray(sources) || !sources.length) return false;
+  if (product === ir) return data.code === params.get("code") && data.releaseId === quote.releaseId;
+  const digest = createHash("sha256").update(JSON.stringify({ product, data, sources })).digest("hex").slice(0, 32);
+  if (digest !== quote.releaseId) return false;
+  if (product === stats) return data.series === params.get("series");
+  return product === filing && data.code === quote.code && data.issuer === quote.issuer && data.kind === quote.kind
+    && data.comparison === quote.comparison && data.currentFiling.docId === quote.docId
+    && data.currentFiling.periodStart === quote.periodStart && data.currentFiling.periodEnd === quote.periodEnd
+    && data.currentFiling.filedOn === quote.asOf && isDeepStrictEqual(data.metrics.map(v => v.metric), quote.availableMetrics);
+}
+
 async function deliver(request, quote, header, wallet, state) {
   const payment = decodePaymentSignatureHeader(header);
   const terms = payment.accepted;
@@ -176,15 +211,11 @@ async function deliver(request, quote, header, wallet, state) {
     requireThat(status === 200);
     const receipt = decodePaymentResponseHeader(response.headers.get("PAYMENT-RESPONSE"));
     const report = await response.json();
-    const { product, data, sources } = report;
-    const params = new URL(quote.purchaseUrl).searchParams;
+    const { product } = report;
     requireThat(receipt.success === true && receipt.network === network && /^0x[a-f0-9]{64}$/i.test(receipt.transaction)
       && (receipt.payer === undefined || receipt.payer.toLowerCase() === wallet.address.toLowerCase())
       && (receipt.amount === undefined || receipt.amount === quote.atomicAmount)
-      && product === quote.product && Array.isArray(sources) && sources.length > 0
-      && (product === ir ? data.code === params.get("code") && data.releaseId === quote.releaseId
-        : data.series === params.get("series") && createHash("sha256").update(JSON.stringify({ product, data, sources }))
-          .digest("hex").slice(0, 32) === quote.releaseId));
+      && matchesRelease(quote, report));
     const result = { product, releaseId: quote.releaseId, priceUSDC: quote.releasePrice.amount, transaction: receipt.transaction, report };
     const serialized = JSON.stringify(result);
     requireThat(![header, payment.payload.signature, auth.nonce].some(secret => serialized.includes(secret)));
@@ -197,10 +228,101 @@ async function deliver(request, quote, header, wallet, state) {
   }
 }
 
+async function currentPlan(selection, request) {
+  const call = createSession((url, options) => request(url, { ...options,
+    headers: { ...options.headers, "X-Japan-Finance-Client": "buyer-cli" } }), { stateless: true });
+  const response = await call({ jsonrpc: "2.0", id: 1, method: "tools/call",
+    params: { name: "japan_finance_watchlist", arguments: selection } });
+  const current = response.result?.structuredContent;
+  requireThat(current, response.error?.message ?? "Could not verify the EDINET watchlist. No new authorization was signed.");
+  return current;
+}
+
+async function filingTerms(quote, request) {
+  try {
+    const response = await request(quote.purchaseUrl, { method: "GET", redirect: "error", credentials: "omit",
+      headers: { Accept: "application/json", "X-Japan-Finance-Client": "buyer-cli" }, signal: AbortSignal.timeout(20_000) });
+    requireThat(response.status === 402);
+    const body = await response.json();
+    requireThat(body.product === filing && body.releaseId === quote.releaseId && body.purchaseUrl === quote.purchaseUrl
+      && body.purchaseMode === "pinned" && body.price.network === network && body.price.currency === "USDC"
+      && body.price.atomicAmount === quote.atomicAmount && atomic(body.price.amount) === BigInt(quote.atomicAmount)
+      && body.price.asset.toLowerCase() === usdc && body.price.payTo.toLowerCase() === seller);
+    return checkedTerms(quote, response.headers.get("PAYMENT-REQUIRED"));
+  } catch {
+    throw new CheckoutError("Could not verify the pinned filing for " + quote.code + ". No new authorization was signed.");
+  }
+}
+
+async function runWatchlist({ selection, plan, buy, resume, planId, budget, request, env }) {
+  if (!buy) {
+    requireThat(planId === undefined, "Use --plan-id only with --buy.");
+    const current = await currentPlan(selection, request);
+    requireThat(!plan || isDeepStrictEqual(plan, current), "Watchlist changed. Review a new plan before buying.");
+    requireThat(budget === undefined || BigInt(current.totalAtomicAmount) <= budget, "Plan exceeds --max-spend-usdc.");
+    return current;
+  }
+  requireThat(plan?.complete && planId && planId === plan.planId && budget !== undefined,
+    "EDINET checkout requires a complete --quote-file, matching --plan-id and --max-spend-usdc.");
+  requireThat(BigInt(plan.totalAtomicAmount) <= budget, "Plan exceeds --max-spend-usdc.");
+  const privateKey = env.X402_BUYER_PRIVATE_KEY;
+  requireThat(/^0x[0-9a-f]{64}$/i.test(privateKey ?? ""), "Set X402_BUYER_PRIVATE_KEY locally for the authorized buyer.");
+  const wallet = privateKeyToAccount(privateKey);
+  const dir = env.X402_BUYER_STATE_DIR || join(homedir(), ".x402-japan-finance");
+  const rows = [];
+  for (const quote of plan.entries) {
+    const state = await purchaseState(dir, filing + "-" + quote.releaseId, privateKey);
+    const saved = await state.read();
+    if (saved?.result) {
+      requireThat(matchesRelease(quote, saved.result.report), "Saved filing does not match the approved release.");
+    } else if (saved) {
+      requireThat(resume && isDeepStrictEqual(saved.quote, quote),
+        "Pending filing found. Use --resume with the original plan and wallet. No new authorization was signed.");
+    }
+    rows.push({ quote, state, saved });
+  }
+  const outstanding = rows.filter(row => !row.saved);
+  if (resume) {
+    requireThat(rows.some(row => row.saved), "No saved watchlist authorization for --resume.");
+  } else if (outstanding.length) {
+    // Check the whole selection and every unpaid challenge before signing the first payment.
+    requireThat(isDeepStrictEqual(plan, await currentPlan(selection, request)),
+      "Watchlist changed. Review a new plan before buying. Previously delivered reports remain saved.");
+    for (const row of outstanding) row.terms = await filingTerms(row.quote, request);
+  }
+  const reports = [];
+  const unsentCodes = [];
+  for (const { quote, state, saved, terms } of rows) {
+    if (saved?.result) reports.push({ action: "already_purchased", ...saved.result });
+    else if (resume && !saved) unsentCodes.push(quote.code);
+    else {
+      try {
+        reports.push(saved ? await deliver(request, quote, saved.header, wallet, state)
+          : await signAndDeliver(request, quote, terms, wallet, state));
+      } catch {
+        throw new CheckoutError("Stopped at " + quote.code + " after " + reports.length + " confirmed reports. "
+          + "Keep your plan, wallet and state directory. Use --resume to check existing signatures before continuing.");
+      }
+    }
+  }
+  // Never align mismatched fiscal periods or present a correction as year-on-year growth.
+  const comparisonRows = !unsentCodes.length && plan.sameReportingPeriod ? reports.flatMap(({ report }) => {
+    const { code, issuer, currentFiling, comparison, metrics } = report.data;
+    return metrics.filter(metric => plan.commonMetrics.includes(metric.metric)).map(m => ({
+      code, issuer, periodStart: currentFiling.periodStart, periodEnd: currentFiling.periodEnd, comparison, metric: m.metric,
+      currentJpy: m.current.jpy, previousJpy: m.previous.jpy, changeJpy: m.changeJpy, changePercent: m.changePercent,
+      currentSource: m.current.evidence.url, previousSource: m.previous.evidence.url,
+    }));
+  }) : [];
+  return { action: unsentCodes.length ? "incomplete" : "complete", planId, totalUSDC: plan.totalUSDC,
+    sameReportingPeriod: plan.sameReportingPeriod, unsentCodes, comparisonRows, reports };
+}
+
 export async function runJapanFinanceBuy(argv, { request = fetch, env = process.env } = {}) {
   let parsed;
   try {
-    const strings = ["product", "series", "code", "period", "question", "quote-file", "release-id", "max-spend-usdc"];
+    const strings = ["product", "series", "code", "period", "question", "quote-file", "release-id", "max-spend-usdc",
+      "codes", "kind", "plan-id"];
     parsed = parseArgs({ args: argv, tokens: true, options: {
       ...Object.fromEntries(strings.map(name => [name, { type: "string" }])),
       buy: { type: "boolean" }, resume: { type: "boolean" }, help: { type: "boolean", short: "h" },
@@ -211,13 +333,20 @@ export async function runJapanFinanceBuy(argv, { request = fetch, env = process.
   const { values, tokens } = parsed;
   requireThat(tokens.length === Object.keys(values).length, "Do not repeat options.");
   if (values.help) return help;
-  const { buy, resume, "quote-file": file, "release-id": releaseId, "max-spend-usdc": cap, ...args } = values;
+  const { buy, resume, "quote-file": file, "release-id": releaseId, "plan-id": planId, "max-spend-usdc": cap, ...args } = values;
   requireThat(file === undefined || (file && !Object.keys(args).length), "Use either --quote-file or product arguments.");
   requireThat(!resume || buy, "--resume requires --buy.");
-  requireThat(!buy || (releaseId && cap), "--buy requires --release-id and --max-spend-usdc.");
-  requireThat(releaseId === undefined || /^[a-f0-9]{32}$/.test(releaseId), "Invalid --release-id.");
   const budget = cap === undefined ? undefined : atomic(cap);
   const imported = file ? await importQuote(file) : null;
+  if (args.product === filing || imported?.plan) {
+    requireThat(releaseId === undefined && Object.keys(args).every(key => ["product", "codes", "kind"].includes(key)),
+      "Use --codes, optional --kind, or an approved EDINET plan file.");
+    const selection = imported?.plan?.selection ?? { codes: args.codes?.split(","), kind: args.kind };
+    return runWatchlist({ selection, plan: imported?.plan, buy, resume, planId, budget, request, env });
+  }
+  requireThat(args.codes === undefined && args.kind === undefined && planId === undefined, "Watchlist flags require disclosure-diff.");
+  requireThat(!buy || (releaseId && cap), "--buy requires --release-id and --max-spend-usdc.");
+  requireThat(releaseId === undefined || /^[a-f0-9]{32}$/.test(releaseId), "Invalid --release-id.");
   const query = imported?.query ?? normalize(args);
   const expected = imported?.quote;
   requireThat(!expected || releaseId === undefined || releaseId === expected.releaseId);
@@ -247,12 +376,7 @@ export async function runJapanFinanceBuy(argv, { request = fetch, env = process.
   requireThat(!resume, "No saved authorization for --resume. Check the original state directory.");
   const { quote, terms } = await liveQuote(query, releaseId, request);
   check(quote);
-  const { header } = await state.reserve(async () => {
-    const client = registerExactEvmScheme(new x402Client(), { signer: wallet });
-    const payload = await client.createPaymentPayload({ x402Version: 2, resource: { url: quote.purchaseUrl }, accepts: [terms] });
-    return { quote, header: encodePaymentSignatureHeader(payload) };
-  });
-  return deliver(request, quote, header, wallet, state);
+  return signAndDeliver(request, quote, terms, wallet, state);
 }
 
 if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
