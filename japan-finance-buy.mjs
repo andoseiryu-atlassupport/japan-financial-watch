@@ -11,7 +11,7 @@ import { x402Client } from "@x402/core/client";
 import { decodePaymentRequiredHeader, decodePaymentResponseHeader, decodePaymentSignatureHeader, encodePaymentSignatureHeader } from "@x402/core/http";
 import { registerExactEvmScheme } from "@x402/evm/exact/client";
 import { privateKeyToAccount } from "viem/accounts";
-import { createSession, pinFilingQuery, queryFor, tokyoCode, watchlistPlan } from "./japan-finance-mcp.mjs";
+import { createSession, pinFilingQuery, queryFor, tokyoIssuer, watchlistPlan } from "./japan-finance-mcp.mjs";
 
 const root = "https://x402-boj-macro-snapshot.vercel.app/api/jp-data/";
 const network = "eip155:8453";
@@ -58,8 +58,8 @@ function atomic(value) {
 
 function normalize({ product, series, code, codes, kind, period, question, docId }) {
   if (code !== undefined) {
-    code = tokyoCode(code);
-    requireThat(code, "Use one public Tokyo security code, .T symbol or TSE/JPX ticker.");
+    code = tokyoIssuer(code);
+    requireThat(code, "Use one Tokyo ticker or an exact covered company name.");
   }
   requireThat(docId === undefined || (product === ir && /^S[A-Z0-9]{7}$/.test(docId)), "Use an EDINET document ID with japan-ir-evidence.");
   requireThat(prices.has(product), "Unsupported direct checkout product. See --help.");
@@ -422,7 +422,7 @@ export async function runJapanFinanceBuy(argv, { request = fetch, env = process.
   if ((args.product === filing && args.code === undefined) || imported?.plan) {
     requireThat(releaseId === undefined && Object.keys(args).every(key => ["product", "codes", "kind"].includes(key)),
       "Use --codes, optional --kind, or an approved EDINET plan file.");
-    const selection = imported?.plan?.selection ?? { codes: args.codes?.split(",").map(tokyoCode), kind: args.kind };
+    const selection = imported?.plan?.selection ?? { codes: args.codes?.split(",").map(tokyoIssuer), kind: args.kind };
     return runWatchlist({ selection, plan: imported?.plan, buy, resume, planId, budget, request, env });
   }
   requireThat(planId === undefined, "Only an EDINET watchlist accepts --plan-id.");

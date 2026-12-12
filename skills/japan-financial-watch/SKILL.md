@@ -35,7 +35,7 @@ Flag unavailable codes, corrections and different reporting periods. Check commo
 
 ## Check an earnings question or release
 
-Use `japan_finance_status` to check a Japanese earnings PDF. For an EDINET figure include the exact code and docId from a filing above. For an issuer earnings announcement omit docId.
+Use `japan_finance_status` to check a Japanese earnings PDF. The code field accepts a ticker or a covered name such as Honda, ソニー or キオクシア. Confirm the resolved ticker and reporting period. For an EDINET figure include the exact code and docId from a filing above. For an issuer earnings announcement omit docId.
 
 ```json
 {"summaryOnly":true,"product":"japan-ir-evidence","code":"7203","period":"latest","question":"連結営業利益の前年同期比は？"}

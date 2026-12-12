@@ -30,6 +30,20 @@ Check `docId`, `periodEnd`, `availableFacts` and `releasePrice`. Use the same ar
 
 半期報告書の数字を1つだけ調べる場合は、検索結果の `docId` で原本を指定してください。売上高や営業利益について、前年同期の値と増減額、PDFのページを取得できます。利用できる項目と料金は無料で確認できます。
 
+## Look up a company by name
+
+[本田技研工業の連結営業利益を調べる / Check Honda's annual operating result](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/japan-ir-evidence/status?code=Honda&period=2026-03&question=How+did+consolidated+operating+income+change+year+over+year%3F&via=guide)
+
+Use the company name in `code` on the free earnings status endpoint or in `japan_finance_status`. Review the resolved security code, fiscal period, statement scope and PDF page before requesting an unsigned quote.
+
+```json
+{"product":"japan-ir-evidence","code":"ホンダ","period":"2026-03","question":"連結営業利益は前年比でどう変わった？"}
+```
+
+For Toyota, Sony, Nintendo, Honda, DENSO, Recruit, NTT, ITOCHU, Advantest and Tokyo Electron, `consolidatedPeriods` lists verified periods for revenue and operating income. Periods ending in March, June and September 2026 cover twelve, three and six months respectively. Sony reports continuing operations excluding Financial Services. Use `japan_finance_watchlist` with `{"codes":["Toyota","Honda","DENSO"],"kind":"interim"}` for a free comparison plan.
+
+日本語・英語の収録済みの企業名を指定できます。決算の確認には `code` と質問を両方渡してください。購入時は、確認結果の証券コードと対象期間を照合し、返された `purchaseUrl` をそのまま使います。銘柄を推測する部分一致検索は行いません。
+
 ## Find a filing from a ticker
 
 [Look up Kioxia's revenue coverage by ticker](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/japan-ir-evidence/status?code=285A.T&question=How+did+consolidated+revenue+change+year+over+year%3F) or use the read-only `japan_finance_status` tool.
@@ -51,7 +65,7 @@ Use the [read-only MCP endpoint](https://x402-boj-macro-snapshot.vercel.app/mcp)
 Install the read-only extension from this repository. Review the permissions when prompted.
 
 ```sh
-gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.10.0
+gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.11.0
 gemini mcp list
 ```
 
@@ -96,13 +110,15 @@ After approval, use **one** wallet route. An x402 MCP client can pass `walletOpt
 
 Agents using [A2A](https://x402-boj-macro-snapshot.vercel.app/.well-known/agent-card.json) can send “Compare Toyota and Honda interim filings” for a free two-company plan.
 
+[AgentPay402](https://agentpay.x402jp.com/) can inspect a public, pinned URL before payment. If the buyer has chosen that service, pass `walletOptions.agentPay402.probe.arguments` to its read-only `check_seller` tool. Check the URL, `would_block`, `within_limits` and `would_pay` against the buyer's approved network, asset, recipient and amount. A probe sends the URL to AgentPay402. It cannot authorize payment or enforce a new spending cap.
+
 ## Get a free result
 
 For a coverage and price summary with no checkout actions, use the free [research skill](skills/japan-financial-watch/SKILL.md) with an existing trusted MCP connection. A call with `summaryOnly: true` returns no URLs, arbitrary text, wallet actions or approval files. The default tool responses remain available for independent buyer integrations.
 
 ### Optional local client for operators
 
-Use Node.js 22 or newer. Review the source and dependencies of [v1.10.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.10.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.10.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
+Use Node.js 22 or newer. Review the source and dependencies of [v1.11.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.11.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.11.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
 
 Install only the verified local archive. The examples use a local executable and require no credentials for a free check.
 

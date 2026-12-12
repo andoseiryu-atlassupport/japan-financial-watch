@@ -36,6 +36,58 @@ export function tokyoCode(input) {
   return value.replace(/^(?:TSE:|JPX:)|\.T$/g, "");
 }
 
+// Exact names from the covered companies and their filings. Resolve only an
+// explicit field, never a substring of the buyer's question. The approved
+// purchase URL, release ID and saved plan always use a Tokyo security code.
+const issuerNames = new Map();
+for (const [code, names] of Object.entries({
+  "2371": ["kakaku.com", "カカクコム", "kakaku.com,inc."],
+  "285A": ["kioxia", "キオクシア", "kioxia holdings", "キオクシアホールディングス", "kioxia holdings corporation"],
+  "4194": ["visional", "ビジョナル", "visional, inc."],
+  "4568": ["daiichi sankyo", "第一三共", "daiichi sankyo company, limited"],
+  "5334": ["niterra", "日本特殊陶業", "niterra co., ltd."],
+  "6098": ["recruit", "リクルート", "recruit holdings co., ltd.", "recruit holdings", "リクルートホールディングス"],
+  "6146": ["disco", "ディスコ", "disco corporation"],
+  "6532": ["baycurrent", "ベイカレント", "baycurrent, inc."],
+  "6535": ["i-mobile", "アイモバイル", "i-mobile co.,ltd."],
+  "6622": ["daihen", "ダイヘン", "daihen corporation"],
+  "6701": ["nec", "日本電気", "nec corporation"],
+  "6702": ["fujitsu", "富士通", "fujitsu limited"],
+  "6758": ["sony", "ソニー", "ソニーグループ", "sony group corporation", "sony group", "ソニーグループ株式会社"],
+  "6778": ["artiza networks", "アルチザネットワークス", "artiza networks, inc."],
+  "6857": ["advantest", "アドバンテスト", "advantest corporation", "株式会社アドバンテスト"],
+  "6861": ["keyence", "キーエンス", "keyence corporation"],
+  "6902": ["denso", "デンソー", "denso corporation", "株式会社デンソー"],
+  "7203": ["toyota", "トヨタ", "トヨタ自動車", "toyota motor corporation", "toyota motor", "トヨタ自動車株式会社"],
+  "7259": ["aisin", "アイシン", "aisin corporation"],
+  "7267": ["honda", "ホンダ", "本田技研工業", "honda motor co., ltd.", "honda motor", "本田技研工業株式会社"],
+  "7974": ["nintendo", "任天堂", "nintendo co., ltd.", "任天堂株式会社"],
+  "8001": ["itochu", "伊藤忠商事", "itochu corporation", "伊藤忠"],
+  "8035": ["tokyo electron", "東京エレクトロン", "tokyo electron limited", "東京エレクトロン株式会社"],
+  "9022": ["jr central", "jr東海", "東海旅客鉄道", "central japan railway company"],
+  "9432": ["ntt", "ntt, inc.", "ntt株式会社"],
+  "9602": ["toho", "東宝", "toho co.,ltd."],
+  "9715": ["transcosmos", "トランスコスモス", "transcosmos inc."],
+})) {
+  for (const name of names) {
+    if (issuerNames.has(name)) throw new Error("Duplicate issuer name");
+    issuerNames.set(name, code);
+  }
+}
+
+export function tokyoIssuer(input) {
+  const code = tokyoCode(input);
+  if (code) return code;
+  if (typeof input !== "string" || input.length > 64 || /[\x00-\x1f\x7f]/.test(input)) return null;
+  const name = input.normalize("NFKC").trim().replace(/ +/g, " ").toLowerCase();
+  return issuerNames.get(name) ?? null;
+}
+
+export const issuerField = Object.freeze({
+  type: "string", minLength: 1, maxLength: 64,
+  description: "One Tokyo ticker (7203, 7203.T, TSE:7203, 285A) or covered company name (Toyota, ソニー, Kioxia). Review the resolved code and period before approval.",
+});
+
 // Only a filing-only ticker may expand to a document. Never replace a file,
 // period or issuer supplied by the buyer. Rebuild the exact quote locally.
 export function pinFilingQuery(query, data) {
@@ -55,7 +107,7 @@ const filingPeriod = /^(?:latest|20\d{2}-(?:0[1-9]|1[0-2]))$/;
 const datePattern = /^20\d{2}-\d{2}-\d{2}$/;
 const releasePattern = /^[0-9a-f]{32}$/;
 const fields = {
-  code: { type: "string", pattern: tokyoTickerPattern, description: "Use a security code such as 7203. Earnings and EDINET accept 7203.T or TSE:7203 too. Earnings can find an EDINET filing by code, e.g. 285A or 6861. Set docId to specify an exact filing. Issuer PDFs and single guidance cover " + codes.join(", ") + "." },
+  code: { ...issuerField, description: issuerField.description + " Use docId for an exact EDINET filing. Issuer PDFs and single guidance cover " + codes.join(", ") + "." },
   codes: { type: "array", items: { type: "string", enum: codes }, minItems: 4, maxItems: 10, uniqueItems: true,
     description: "Only for a guidance revision batch. Omit to check all tracked issuers. Review matches before approving." },
   kind: { type: "string", enum: filingKinds, description: "EDINET filing only. Omit for latest of either kind." },
@@ -88,8 +140,8 @@ const tools = [
     name: "japan_finance_watchlist",
     description: "Compare Japanese stocks using EDINET filings (有価証券報告書・半期報告書). Check 1–10 codes for free. See reporting periods, available earnings metrics, filing IDs and total Base USDC cost before buying. For a single figure use japan_finance_status with product japan-ir-evidence, code, docId and a question. This tool cannot pay.",
     inputSchema: { type: "object", properties: {
-      codes: { type: "array", items: { type: "string", pattern: tokyoTickerPattern }, minItems: 1, maxItems: maxFilings,
-        uniqueItems: true, description: "Tokyo tickers such as 7203.T, TSE:7267 and 285A. Visible in request URLs." },
+      codes: { type: "array", items: issuerField, minItems: 1, maxItems: maxFilings,
+        uniqueItems: true, description: "Tokyo tickers or covered names such as Toyota, Honda and デンソー. Resolved codes appear in request URLs." },
       kind: { type: "string", enum: filingKinds, description: "Annual or interim. Omit for the latest available filing of either kind." },
     }, required: ["codes"], additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -102,8 +154,8 @@ const tools = [
       kind: { type: "string", enum: filingKinds },
       periodStart: { type: "string", pattern: datePattern.source, description: "First day of the fiscal period, e.g. 2026-04-01." },
       periodEnd: { type: "string", pattern: datePattern.source, description: "Last day of the fiscal period, e.g. 2026-09-30." },
-      codes: { type: "array", items: { type: "string", pattern: tokyoTickerPattern }, minItems: 1, maxItems: maxFilings,
-        uniqueItems: true, description: "Optional 1–10 public codes. Omit to screen the catalog." },
+      codes: { type: "array", items: issuerField, minItems: 1, maxItems: maxFilings,
+        uniqueItems: true, description: "Optional 1–10 public codes or covered company names. Omit to screen the catalog." },
     }, required: ["screen", "kind", "periodStart", "periodEnd"], additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   },
@@ -389,6 +441,11 @@ async function lookup(action, args, request) {
     if (args.product === filing && action === "status" && data.singleFigure) {
       result.singleFigure = singleFigureChecks([data])[0];
     }
+    if (args.product === ir && data.consolidatedPeriods !== undefined) {
+      check(data.code === args.code && filingPeriod.test(data.period) && Array.isArray(data.consolidatedPeriods)
+        && data.consolidatedPeriods.length <= 100 && data.consolidatedPeriods.every(p => typeof p === "string" && /^20\d{2}-(03|06|09|12)$/.test(p)));
+      result.consolidatedPeriods = data.consolidatedPeriods;
+    }
     const pinned = pinFilingQuery(args, data);
     if (pinned !== args) {
       check(data.coverage === "pilot_catalog");
@@ -457,6 +514,8 @@ async function lookup(action, args, request) {
       probe: { tool: "probe_x402_response", arguments: { url: result.purchaseUrl, method: "GET" } },
       ceilingUSDC: body.price.amount, scheme: "exact", readLiveSchema: true,
     },
+    agentPay402: { inspectOnly: true,
+      probe: { tool: "check_seller", arguments: { url: result.purchaseUrl, method: "GET" } } },
     mcpX402: { server: origin + "/mcp/x402", tool: "japan_finance_buy",
       arguments: { product: args.product, purchaseUrl: result.purchaseUrl, amountAtomic: amount } },
     agentCash: { tool: "fetch", arguments: { url: result.purchaseUrl, method: "GET",
@@ -514,7 +573,7 @@ const failure = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, mes
 export const modernVersion = "2026-07-28";
 export const httpVersions = [modernVersion, ...versions.slice(0, 3)];
 export const versionField = "io.modelcontextprotocol/protocolVersion";
-const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.10.0" };
+const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.11.0" };
 const readInstructions = "Read-only Japan financial data previews and unsigned quotes. Never provide credentials or payment signatures.";
 
 export function withDiscovery(handler, serverInfo, instructions, { http = true, checkout = false } = {}) {
@@ -583,10 +642,10 @@ export function createSession(request = fetch, { stateless = false } = {}) {
       const { summaryOnly = false, ...args } = params.arguments;
       validate("summaryOnly must be a boolean", typeof summaryOnly === "boolean");
       if (args.code !== undefined && [ir, filing, guidance].includes(args.product)) {
-        args.code = tokyoCode(args.code);
+        args.code = tokyoIssuer(args.code);
       }
       if (Array.isArray(args.codes) && (action === "watchlist" || action === "screen")) {
-        args.codes = args.codes.map(tokyoCode);
+        args.codes = args.codes.map(tokyoIssuer);
       }
       const data = await lookup(action, args, request);
       if (summaryOnly) {
