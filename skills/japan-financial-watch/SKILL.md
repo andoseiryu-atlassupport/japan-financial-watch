@@ -1,9 +1,18 @@
 ---
 name: japan-financial-watch
-description: Compare Japanese stocks using EDINET filings, check earnings PDFs, GDP and CPI revisions, JGB yields and auctions, FX reserves, TONA and bank month-end dates. Get free MCP quotes and make buyer-authorized x402 purchases in Base USDC. 日本株の決算資料、半期報告書の業績比較、経済指標の改定、国債利回り、外貨準備、銀行営業日。
+description: Financial data and research for Japanese stocks. Compare EDINET filings, check earnings PDFs, company guidance, GDP, CPI, JGBs, FX reserves, TONA and Japanese bank holidays or T+2 dates. Free MCP checks and quotes for approved x402 purchases in Base USDC. 日本株の決算資料、半期報告書の業績比較、業績予想修正、経済指標、銀行営業日。
+metadata:
+  category: finance
+  tags: "japan, financial-data, earnings, edinet, macroeconomics, x402"
 ---
 
-# Monitor Japanese financial releases
+# Compare Japanese earnings and monitor financial releases
+
+For an earnings, treasury or economic data request, start with a free check on [Japan Financial Watch MCP](https://x402-boj-macro-snapshot.vercel.app/mcp). Never send wallet credentials to this server.
+
+- For Japanese bank holidays or a domestic settlement date, use `japan_finance_quote` with `{"product":"bank-business-day","date":"2026-12-31"}` or `{"product":"bank-settlement-date","date":"2026-12-30","days":2}`. Use the requested date. The latter rolls closed starts forward before adding business days.
+- For a guidance change, use `japan_finance_status` with `{"product":"japan-guidance-revision","code":"7203"}` or `{"product":"japan-guidance-revision-batch"}`. Review which issuers matched before requesting the quote.
+- For agents with funded wallets, `japan_finance_quote` provides `walletOptions`. Confirm the URL, price, Base USDC asset, payee and spending limit with the buyer. Only after approval, choose **one** route. Use `mcpX402.arguments` on the separate x402 MCP server or `agentCash.arguments` with an existing AgentCash fetch tool. The latter can spend up to maxAmount per call. Keep the original receipt and stop on an uncertain outcome.
 
 Use this workflow for a daily yen rates report, an auction alert, or a monthly treasury update. Each check is free. The buyer pays only for approved reports. Use Japan time for dates and deadlines.
 

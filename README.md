@@ -16,6 +16,23 @@ For multiple companies, start with `japan_finance_watchlist` and a list of publi
 
 Wallet-enabled agents can opt in to a separate [x402 MCP endpoint](https://x402-boj-macro-snapshot.vercel.app/mcp/x402) for individual reports. Call `japan_finance_catalog` and `japan_finance_prepare` for free. Review the exact release or date, price, network, token and recipient. Only with buyer authorization, send the returned `next.arguments` to `japan_finance_buy` through an x402-aware client. Sign locally and retain the settlement receipt. Never share a wallet key with a server.
 
+## Quotes for agents with a wallet
+
+The read-only `japan_finance_quote` tool accepts these requests without a wallet or a key.
+
+| Task | Example arguments |
+| --- | --- |
+| Check a Japanese bank holiday | `{"product":"bank-business-day","date":"2026-12-31"}` |
+| Calculate T+2 for domestic JPY transfers | `{"product":"bank-settlement-date","date":"2026-12-30","days":2}` |
+| Review Japanese corporate guidance revisions | `{"product":"japan-guidance-revision-batch"}` |
+| Verify a particular EDINET filing | `{"product":"disclosure-diff","code":"7203","kind":"interim"}` |
+
+For reports, add the `releaseId` from status or a watchlist entry. Check the issuer, scope, date, currency, network, destination and amount against the approved request. A guidance batch covers the verified matches shown in the quote. A filing quote covers one issuer.
+
+After approval, use **one** wallet route. An x402 MCP client can pass `walletOptions.mcpX402.arguments` to `japan_finance_buy` on the separate checkout server above. An agent already using [AgentCash](https://agentcash.dev/docs/tools/fetch) can pass `walletOptions.agentCash.arguments` to its `fetch` tool. That call can spend funds. Its `maxAmount` is the individual price in USD. Check the aggregate budget independently and save the receipt. If a request times out, check the original transaction before attempting recovery.
+
+Agents using [A2A](https://x402-boj-macro-snapshot.vercel.app/.well-known/agent-card.json) can send “Compare Toyota and Honda interim filings” for a free two-company plan.
+
 ## Get a free result
 
 Install with Node.js 22 or newer. No API key or payment is needed for these commands.
