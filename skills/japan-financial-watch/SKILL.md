@@ -1,0 +1,48 @@
+---
+name: japan-financial-watch
+description: Monitor Japan's government bond yields and auction calendar, monthly FX reserves, TONA and bank month-end dates. Check releases for free and make buyer-authorized x402 purchases in Base USDC. 日本国債の利回り・入札予定、外貨準備高、銀行の月末営業日。
+---
+
+# Monitor Japanese financial releases
+
+Use this workflow for a daily yen rates report, an auction alert, or a monthly treasury update. Each check is free. The buyer pays only for approved reports. Use Japan time for dates and deadlines.
+
+| Task | Watcher offer | Suggested checks | USDC per purchase |
+| --- | --- | --- | --- |
+| JGB yield moves and the 10Y–2Y spread | `curve` | Banking days, with the buyer's basis-point threshold | 0.005 |
+| Upcoming Japanese government bond and T-bill auction dates | `auction` | Once a day, reuse a saved calendar while its schedule ID is unchanged | 0.005 |
+| Japan's official reserve assets and month-over-month change | `reserves` | Once a day until the target month is published, then wait for the next month | 0.005 |
+| Final daily TONA and change from the preceding business day | `overnight` | Banking days, wait for the final rate | 0.01 |
+| Combined yield, securities flow and auction report | `brief` | Banking days when all three inputs are needed | 0.02 |
+
+## Start with a free check
+
+Install the [buyer package](https://x402-boj-macro-snapshot.vercel.app/japan-financial-watch.tgz) in a Node.js 22+ project. Set `JAPAN_WATCH_ID` to one persistent installation ID of 1–32 lowercase letters, digits or hyphens, starting with a letter or digit. Keep personal information out of this ID.
+
+```sh
+npm install https://x402-boj-macro-snapshot.vercel.app/japan-financial-watch.tgz
+npm exec -- japan-financial-watch --offer auction --integration "$JAPAN_WATCH_ID" --max-spend-usdc 0.005
+npm exec -- japan-financial-watch --offer reserves --integration "$JAPAN_WATCH_ID" --max-spend-usdc 0.005
+npm exec -- japan-financial-watch --offer curve --min-move-bp 5 --integration "$JAPAN_WATCH_ID" --max-spend-usdc 0.005
+```
+
+For an existing Node.js project with `@x402/core`, `@x402/evm` and `viem`, download [the watcher](https://x402-boj-macro-snapshot.vercel.app/japan-bond-watch.mjs) and run `node japan-bond-watch.mjs` with the same flags. The CLI performs one check per invocation. Use the buyer's scheduler only if recurring runs were requested.
+
+Read the JSON result before proceeding.
+
+- `status_only` includes the price and pinned purchase URL. Check the date, scope and budget. On the first run, a purchase would retrieve the current release, which may predate the monitoring period.
+- `already_purchased` returns the saved report path. For auctions, filter the saved rows to dates on or after today in Tokyo. A past auction dropping off the list does not trigger another purchase.
+- `below_threshold`, `no_upcoming_auctions` and `budget_exceeded` require no payment. Keep the approved cap unchanged.
+- For `awaiting_final`, use `nextExpectedAt` if available. On `try_status_again`, wait at least `retryAfterSeconds`. Respect `checkAgainAfterSeconds` as a minimum interval for subsequent checks.
+
+## Approve a purchase and avoid duplicate payments
+
+Use `--buy` only with buyer authorization for the specific offer and amount. Set `--max-spend-usdc` to the approved per-run limit. Enforce any daily or monthly budget in the caller. Configure the buyer's Base key locally via `X402_BUYER_PRIVATE_KEY` in a secret store. Never send the key to the service or include it in messages.
+
+For each buyer, use one persistent private `X402_BUYER_STATE_DIR` across runs. The watcher verifies the seller, Base USDC, price and pinned URL before signing, then saves the authorization and receipt locally. On `resume_required` or a lost response, keep the original offer, cap, ID and state directory and use `--buy --resume RELEASE_ID` with the original release ID. Preserve the files on errors. Never sign a replacement while settlement is uncertain.
+
+## Other agent workflows
+
+- **Month-end banking dates.** Use `japan_finance_quote` with `{"product":"bank-month-end","date":"2027-01-01"}`, replacing the date with the target month. The [unsigned GET](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/bank-month-end?date=2027-01-01) returns an x402 quote for 0.005 USDC. A paid report covers three months. Reuse it until the next required month falls outside the saved range.
+- **Earnings and economic releases.** For a Japanese earnings PDF question use `japan-ir-evidence` with a security code and a question. For current GDP, CPI or labour comparisons use `japan-stat-release-diff` with the requested series. The watcher option `gdp` is reserved for the 2026 Q3 second estimate and cannot buy another edition. Check the live quote and the buyer's limit before every purchase.
+- **MCP.** Start the package's read-only stdio server with `npm exec -- japan-finance-mcp`. Use `japan_finance_sample` for a historical example, `japan_finance_status` for current coverage and `japan_finance_quote` for unsigned terms. Use a separate authorized x402 client to buy. Follow the [API contract](https://x402-boj-macro-snapshot.vercel.app/openapi.json), preserving the exact purchase URL and original signature on retries.
