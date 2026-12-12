@@ -466,29 +466,68 @@ function summaryFor(action, args, data) {
 export const versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const failure = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });
 
-export function createSession(request = fetch, { stateless = false } = {}) {
-  let ready = stateless;
-  return async function handle(message) {
+// Keep the legacy handshake independent of stateless per-request discovery.
+export const modernVersion = "2026-07-28";
+export const httpVersions = [modernVersion, ...versions.slice(0, 3)];
+export const versionField = "io.modelcontextprotocol/protocolVersion";
+const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.8.0" };
+const readInstructions = "Read-only Japan financial data previews and unsigned quotes. Never provide credentials or payment signatures.";
+
+export function withDiscovery(handler, serverInfo, instructions, { http = true, checkout = false } = {}) {
+  const supported = http ? httpVersions : [modernVersion, ...versions];
+  return async message => {
     if (!isObject(message) || message.jsonrpc !== "2.0" || typeof message.method !== "string") {
       return failure(null, -32600, "Invalid request");
     }
     const { id, method, params = {} } = message;
-    if (id === undefined) return;
+    if (id === undefined) return; // Notifications never execute tools.
     if (typeof id !== "string" && !Number.isSafeInteger(id)) return failure(null, -32600, "Invalid id");
+    if (!isObject(params) || (params._meta !== undefined && !isObject(params._meta))) {
+      return failure(id, -32602, "Expected object parameters");
+    }
+    const meta = params._meta ?? {};
+    if (meta["x402/payment"] !== undefined && !(checkout && method === "tools/call" && params.name === "japan_finance_buy")) {
+      return failure(id, -32602, "Unexpected payment on a free request");
+    }
+    const requested = meta[versionField];
+    if (requested === undefined && method !== "server/discover") return handler({ id, method, params }, false);
+    if (typeof requested !== "string") return failure(id, -32602, "Missing protocol version metadata");
+    if (requested !== modernVersion) {
+      if (supported.includes(requested)) return failure(id, -32602, "Use initialize for legacy versions");
+      return { jsonrpc: "2.0", id, error: { code: -32022, message: "Unsupported protocol version",
+        data: { supported, requested } } };
+    }
+    if (!isObject(meta["io.modelcontextprotocol/clientCapabilities"])) {
+      return failure(id, -32602, "Missing client capabilities");
+    }
+    if (method === "initialize" || method === "ping") return failure(id, -32601, "Use server/discover");
+    const reply = method === "server/discover"
+      ? { jsonrpc: "2.0", id, result: { supportedVersions: supported, capabilities: { tools: {} }, instructions } }
+      : await handler({ id, method, params }, true);
+    if (!reply?.result) return reply;
+    const cache = method === "tools/list" || method === "server/discover"
+      ? { ttlMs: 300000, cacheScope: "public" } : {};
+    const result = { ...reply.result, ...cache, resultType: "complete",
+      _meta: { ...reply.result._meta, "io.modelcontextprotocol/serverInfo": serverInfo } };
+    return { ...reply, result };
+  };
+}
+
+export function createSession(request = fetch, { stateless = false } = {}) {
+  let ready = stateless;
+  return withDiscovery(async function handle({ id, method, params }, modern) {
     const reply = result => ({ jsonrpc: "2.0", id, result });
-    if (!isObject(params)) return failure(id, -32602, "Expected object parameters");
     if (method === "initialize") {
       if (typeof params.protocolVersion !== "string") return failure(id, -32602, "Missing protocolVersion");
       ready = true;
       return reply({
-        protocolVersion: versions.includes(params.protocolVersion) ? params.protocolVersion : versions[0],
+        protocolVersion: (stateless ? httpVersions.slice(1) : versions).includes(params.protocolVersion) ? params.protocolVersion : versions[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.7.0" },
-        instructions: "Read-only Japan financial data previews and unsigned quotes. Never provide credentials or payment signatures.",
+        serverInfo: readInfo, instructions: readInstructions,
       });
     }
     if (method === "ping") return reply({});
-    if (!ready) return failure(id, -32002, "Initialize first");
+    if (!ready && !modern) return failure(id, -32002, "Initialize first");
     if (method === "tools/list") return reply({ tools });
     if (method !== "tools/call") return failure(id, -32601, "Method not found");
     if (!tools.some(tool => tool.name === params.name) || !isObject(params.arguments)) {
@@ -516,7 +555,7 @@ export function createSession(request = fetch, { stateless = false } = {}) {
       const text = error instanceof ServiceError ? error.message : "Could not verify the seller response. No payment was made.";
       return reply({ isError: true, content: [{ type: "text", text }] });
     }
-  };
+  }, readInfo, readInstructions, { http: stateless });
 }
 
 async function runStdio() {

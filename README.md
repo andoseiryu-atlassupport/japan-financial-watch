@@ -30,12 +30,16 @@ Check `docId`, `periodEnd`, `availableFacts` and `releasePrice`. Use the same ar
 
 半期報告書の数字を1つだけ調べる場合は、検索結果の `docId` で原本を指定してください。売上高や営業利益について、前年同期の値と増減額、PDFのページを取得できます。利用できる項目と料金は無料で確認できます。
 
+## Connect without a session
+
+Use the [read-only MCP endpoint](https://x402-boj-macro-snapshot.vercel.app/mcp) with Streamable HTTP or the local stdio client. Clients using MCP 2026-07-28 can call `tools/list` or a free tool immediately with per-request metadata. Use `server/discover` to check capabilities. Older clients can use `initialize` as before. The [separate checkout endpoint](https://x402-boj-macro-snapshot.vercel.app/mcp/x402) supports the same HTTP protocols. Start with `japan_finance_prepare` for an unsigned price check.
+
 ## Gemini CLI
 
 Install the read-only extension from this repository. Review the permissions when prompted.
 
 ```sh
-gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.7.0
+gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.8.0
 gemini mcp list
 ```
 
@@ -76,7 +80,7 @@ For a coverage and price summary with no checkout actions, use the free [researc
 
 ### Optional local client for operators
 
-Use Node.js 22 or newer. Review the source and dependencies of [v1.7.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.7.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.7.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
+Use Node.js 22 or newer. Review the source and dependencies of [v1.8.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.8.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.8.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
 
 Install only the verified local archive. The examples use a local executable and require no credentials for a free check.
 
