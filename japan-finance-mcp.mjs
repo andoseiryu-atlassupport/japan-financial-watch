@@ -118,42 +118,49 @@ export const issuerField = Object.freeze({
 // digest continue to use Tokyo codes. Tests reconcile every entry with the
 // EDINET snapshot and official website allowlist on each release.
 const companyKeys = new Map();
+const legalNames = new Map();
+const identityDate = "2026-12-13";
 const companyRows = [
-  ["2371", "9011001065997", "E05350", "corporate.kakaku.com"],
-  ["285A", "8010401144206", "E35948", "www.kioxia-holdings.com"],
-  ["4194", "6011001132222", "E36484", "www.visional.inc"],
-  ["4568", "1010001095640", "E00984", "www.daiichisankyo.co.jp"],
-  ["5334", "3180001010845", "E01136", "www.niterragroup.com"],
-  ["6098", "5010001060426", "E07801", "recruit-holdings.com"],
-  ["6146", "6010801007501", "E01506", "www.disco.co.jp"],
-  ["6501", "7010001008844", "E01737", "www.hitachi.com"],
-  ["6532", "7010401111553", "E32549", "www.baycurrent.co.jp"],
-  ["6535", "4011001059087", "E32687", "www.i-mobile.co.jp"],
-  ["6622", "6120001056461", "E01750", "www.daihen.co.jp"],
-  ["6701", "7010401022916", "E01765", "jpn.nec.com", "www.nec.com"],
-  ["6702", "1020001071491", "E01766", "global.fujitsu"],
-  ["6758", "5010401067252", "E01777", "www.sony.com"],
-  ["6778", "2012801000217", "E02342", "www.artiza.co.jp"],
-  ["6857", "9011601000379", "E01950", "www.advantest.com"],
-  ["6861", "4120001051530", "E01967", "www.keyence.co.jp"],
-  ["6902", "9180301014251", "E01892", "www.denso.com"],
-  ["7011", "8010401050387", "E02126", "www.mhi.com"],
-  ["7203", "1180301018771", "E02144", "global.toyota"],
-  ["7259", "6180301013611", "E01593", "www.aisin.com"],
-  ["7267", "6010401027577", "E02166", "global.honda"],
-  ["7974", "1130001011420", "E02367", "www.nintendo.co.jp"],
-  ["8001", "7120001077358", "E02497", "www.itochu.co.jp"],
-  ["8002", "9010001008776", "E02498", "www.marubeni.com"],
-  ["8031", "1010001008767", "E02513", "www.mitsui.com"],
-  ["8035", "4010401020757", "E02652", "www.tel.co.jp"],
-  ["8053", "1010001008692", "E02528", "www.sumitomocorp.com"],
-  ["8058", "5010001008771", "E02529", "www.mitsubishicorp.com"],
-  ["9022", "3180001031569", "E04149", "jr-central.co.jp", "company.jr-central.co.jp"],
-  ["9432", "7010001065142", "E04430", "group.ntt"],
-  ["9602", "3010001008708", "E04583", "www.toho.co.jp"],
-  ["9715", "3011001041302", "E04837", "www.transcosmos.com", "www.trans-cosmos.co.jp"],
-  ["9984", "1010401056795", "E02778", "group.softbank"],
-].map(([code, corporateNumber, edinetCode, ...hosts]) => {
+  ["2371", "9011001065997", "E05350", "株式会社カカクコム", "corporate.kakaku.com"],
+  ["285A", "8010401144206", "E35948", "キオクシアホールディングス株式会社", "www.kioxia-holdings.com"],
+  ["4194", "6011001132222", "E36484", "ビジョナル株式会社", "www.visional.inc"],
+  ["4568", "1010001095640", "E00984", "第一三共株式会社", "www.daiichisankyo.co.jp"],
+  ["5334", "3180001010845", "E01136", "日本特殊陶業株式会社", "www.niterragroup.com"],
+  ["6098", "5010001060426", "E07801", "株式会社リクルートホールディングス", "recruit-holdings.com"],
+  ["6146", "6010801007501", "E01506", "株式会社ディスコ", "www.disco.co.jp"],
+  ["6501", "7010001008844", "E01737", "株式会社日立製作所", "www.hitachi.com"],
+  ["6532", "7010401111553", "E32549", "株式会社ベイカレント", "www.baycurrent.co.jp"],
+  ["6535", "4011001059087", "E32687", "株式会社アイモバイル", "www.i-mobile.co.jp"],
+  ["6622", "6120001056461", "E01750", "株式会社ダイヘン", "www.daihen.co.jp"],
+  ["6701", "7010401022916", "E01765", "日本電気株式会社", "jpn.nec.com", "www.nec.com"],
+  ["6702", "1020001071491", "E01766", "富士通株式会社", "global.fujitsu"],
+  ["6758", "5010401067252", "E01777", "ソニーグループ株式会社", "www.sony.com"],
+  ["6778", "2012801000217", "E02342", "株式会社アルチザネットワークス", "www.artiza.co.jp"],
+  ["6857", "9011601000379", "E01950", "株式会社アドバンテスト", "www.advantest.com"],
+  ["6861", "4120001051530", "E01967", "株式会社キーエンス", "www.keyence.co.jp"],
+  ["6902", "9180301014251", "E01892", "株式会社デンソー", "www.denso.com"],
+  ["7011", "8010401050387", "E02126", "三菱重工業株式会社", "www.mhi.com"],
+  ["7203", "1180301018771", "E02144", "トヨタ自動車株式会社", "global.toyota"],
+  ["7259", "6180301013611", "E01593", "株式会社アイシン", "www.aisin.com"],
+  ["7267", "6010401027577", "E02166", "本田技研工業株式会社", "global.honda"],
+  ["7974", "1130001011420", "E02367", "任天堂株式会社", "www.nintendo.co.jp"],
+  ["8001", "7120001077358", "E02497", "伊藤忠商事株式会社", "www.itochu.co.jp"],
+  ["8002", "9010001008776", "E02498", "丸紅株式会社", "www.marubeni.com"],
+  ["8031", "1010001008767", "E02513", "三井物産株式会社", "www.mitsui.com"],
+  ["8035", "4010401020757", "E02652", "東京エレクトロン株式会社", "www.tel.co.jp"],
+  ["8053", "1010001008692", "E02528", "住友商事株式会社", "www.sumitomocorp.com"],
+  ["8058", "5010001008771", "E02529", "三菱商事株式会社", "www.mitsubishicorp.com"],
+  ["9022", "3180001031569", "E04149", "東海旅客鉄道株式会社", "jr-central.co.jp", "company.jr-central.co.jp"],
+  ["9432", "7010001065142", "E04430", "NTT株式会社", "group.ntt"],
+  ["9602", "3010001008708", "E04583", "東宝株式会社", "www.toho.co.jp"],
+  ["9715", "3011001041302", "E04837", "トランス・コスモス株式会社", "www.transcosmos.com", "www.trans-cosmos.co.jp"],
+  ["9984", "1010401056795", "E02778", "ソフトバンクグループ株式会社", "group.softbank"],
+].map(([code, corporateNumber, edinetCode, issuerJa, ...hosts]) => {
+  const legal = issuerJa.normalize("NFKC").toLowerCase();
+  if (legalNames.has(legal) || (issuerNames.has(legal) && issuerNames.get(legal) !== code)) {
+    throw new Error("Ambiguous legal name");
+  }
+  legalNames.set(legal, code);
   const domains = [...new Set(hosts.flatMap(host => [host, host.replace(/^www\./, "")]))];
   for (const key of [corporateNumber, edinetCode.toLowerCase(), ...domains]) {
     if (companyKeys.has(key) || (issuerNames.has(key) && issuerNames.get(key) !== code)) {
@@ -161,15 +168,30 @@ const companyRows = [
     }
     companyKeys.set(key, code);
   }
-  return { code, names: issuerAliases.get(code), corporateNumber, edinetCode, domains };
+  return { code, names: issuerAliases.get(code), issuerJa, corporateNumber, edinetCode, domains };
 });
+
+// Keep the name extensions on free research routes. Do not strip legal
+// suffixes, guess subsidiaries or change the names accepted at checkout.
+export function researchName(value) {
+  const existing = tokyoIssuer(value);
+  if (existing || typeof value !== "string" || value.length > 64 || /[\x00-\x1f\x7f]/.test(value)) return existing;
+  return legalNames.get(value.normalize("NFKC").trim().toLowerCase()) ?? null;
+}
+
+function companyFields(code) {
+  const row = companyRows.find(item => item.code === code);
+  if (!row) return {};
+  const { issuerJa, corporateNumber, edinetCode } = row;
+  return { company: { issuerJa, corporateNumber, edinetCode, checkedOn: identityDate } };
+}
 
 export function researchIssuer(value) {
   if (typeof value === "string" && /^[a-zA-Z0-9.-]{1,64}$/.test(value)) {
     const code = companyKeys.get(value.toLowerCase());
     if (code) return code;
   }
-  return tokyoIssuer(value);
+  return researchName(value);
 }
 
 const companyResource = {
@@ -179,7 +201,7 @@ const companyResource = {
 };
 
 export const companyDirectory = JSON.stringify({
-  checkedOn: "2026-12-13", coverage: "pilot_catalog",
+  checkedOn: identityDate, coverage: "pilot_catalog",
   credit: "Japan Financial Watch matched and normalized selected FSA EDINET records with data from Code for Fukui and checked company websites.",
   sources: ["https://disclosure2.edinet-fsa.go.jp/weee0010.aspx", "https://github.com/code4fukui/EDINET"],
   sourceTerms: "https://www.digital.go.jp/resources/open_data/public_data_license_v1.0",
@@ -231,7 +253,7 @@ function researchPrompt(name, args) {
 }
 
 const researchIssuerField = { ...issuerField, description: issuerField.description +
-  " Also accepts a covered corporate number (法人番号), EDINET filer code or exact company host such as global.toyota." };
+  " Also accepts a registered Japanese name (株式会社キーエンス), corporate number (法人番号), EDINET filer code or covered company host such as global.toyota." };
 
 // One unambiguous bottom-line metric, shared by the preflight and local
 // clients. This is not permission to replace a buyer-selected filing.
@@ -377,6 +399,7 @@ function tool(action, description, products, additional = {}) {
       examples: action === "quote" ? quoteExamples : action === "status" ? [
         { product: ir, code: "7203" }, { product: ir, code: "2371", period: "2026-09", docId: "S100ZBT9", metric: "net_income" },
         { product: "jgb-auction-calendar", summaryOnly: true }, { product: "japan-bond-market-brief", summaryOnly: true },
+        { product: ir, code: "株式会社キーエンス", summaryOnly: true },
       ] : [{ product: ir }],
       properties: { product: { type: "string", enum: products, description: action === "quote"
         ? "Select one data request. Use disclosure-diff for EDINET, japan-ir-evidence for one cited answer, japan-stat-release-diff for a release change. See examples for all products."
@@ -388,7 +411,7 @@ function tool(action, description, products, additional = {}) {
 
 const tools = [
   tool("sample", "Preview a historical JSON response and its citations for free. To check the current release use japan_finance_status.", reports),
-  tool("status", "Find covered releases and source pages for free. For Japan earnings PDFs (日本株の決算資料) use japan-ir-evidence alone to list issuers, code to list periods, then one metric or question. For several filings use japan_finance_watchlist. Check upcoming JGB auction maturities with jgb-auction-calendar or verify yield and securities flow dates with japan-bond-market-brief.", statusProducts, fields),
+  tool("status", "Find covered releases and source pages for free. For Japan earnings PDFs (日本株の決算資料) use japan-ir-evidence alone to list issuers, code to list periods, then one metric or question. For Japanese company enrichment, match a name or domain to the legal name, corporate number (法人番号) and EDINET code for 34 issuers. Compare filings with japan_finance_watchlist. Check upcoming JGB auction maturities with jgb-auction-calendar or verify yield and securities flow dates with japan-bond-market-brief.", statusProducts, fields),
   tool("quote", "Get an unsigned x402 quote in Base USDC once the product and inputs are known. Pin releaseId when available. For a combined EDINET order supply 2–10 codes and kind. This tool cannot pay. Only a separately approved wallet can sign.", [...statusProducts, monthly, ...calendars], {
     ...fields,
     codes: { ...fields.codes, description: "For IR announcements use 1–10 companies. For disclosure-diff use 2–10 companies and an explicit kind for one payment. For the guidance batch use 4–10 numeric codes." },
@@ -889,7 +912,7 @@ function earningsChoices(code, data) {
   check(Array.isArray(quarters) && quarters.length <= 2);
   const singleQuarterOptions = quarters.map(o => choice(o, true));
   check(new Set(singleQuarterOptions.map(o => o.metric)).size === singleQuarterOptions.length);
-  return { product: ir, code, state: "choose_metric", coverage: "pilot_catalog", paymentMade: false,
+  return { product: ir, code, ...companyFields(code), state: "choose_metric", coverage: "pilot_catalog", paymentMade: false,
     releasePrice: { amount: data.releasePrice.amount, currency: "USDC", network }, options,
     ...(netIncomeOptions.length && { netIncomeOptions }),
     ...(singleQuarterOptions.length && { singleQuarterOptions }) };
@@ -1007,6 +1030,9 @@ async function lookup(action, args, request, metric) {
       "upcomingCount", "scheduleId", "referenceMonth", "currentPeriod", "previousPeriod", "currentEdition", "series", "code", "period", "availableFacts",
       "kind", "issuer", "docId", "comparison", "periodStart", "periodEnd", "availableMetrics", "requestedCodes", "minimumMatches", "matches", "issuers"]) {
       if (Object.hasOwn(data, field)) result[field] = data[field];
+    }
+    if (args.product === ir && action === "status" && data.code === args.code) {
+      Object.assign(result, companyFields(args.code));
     }
     if (args.product === filing && action === "status" && data.singleFigure) {
       result.singleFigure = singleFigureChecks([data])[0];
@@ -1173,7 +1199,7 @@ function summaryFor(action, args, data) {
         const aliases = issuerAliases.get(code);
         const figure = byCode.get(code);
         const supported = figure && figure.arguments.docId === docId && figure.arguments.period === periodEnd.slice(0, 7);
-        return { code, ...(aliases && { aliases: [...aliases] }), kind, periodStart, periodEnd, asOf, docId, comparison,
+        return { code, ...companyFields(code), ...(aliases && { aliases: [...aliases] }), kind, periodStart, periodEnd, asOf, docId, comparison,
           availableMetrics, releaseId, ...(supported && { singleFigure: {
             product: ir, metrics: figure.metrics, unitPriceUSDC: figure.releasePrice.amount,
           } }) };
@@ -1200,6 +1226,7 @@ function summaryFor(action, args, data) {
   if (product === ir) {
     check(data.code === code && reportDay(data.periodEnd) && data.period === data.periodEnd.slice(0, 7)
       && (!args.period || args.period === "latest" || data.period === args.period));
+    if (action === "status") Object.assign(result, companyFields(code));
     Object.assign(result, { period: data.period, periodEnd: data.periodEnd });
     if (data.metric) Object.assign(result, { metric: data.metric, page: data.page });
     if (data.quarterBasis) Object.assign(result, { periodStart: data.periodStart, quarterBasis: data.quarterBasis });
@@ -1223,7 +1250,7 @@ const failure = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, mes
 export const modernVersion = "2026-07-28";
 export const httpVersions = [modernVersion, ...versions.slice(0, 3)];
 export const versionField = "io.modelcontextprotocol/protocolVersion";
-const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.26.0" };
+const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.27.0" };
 const readInstructions = "Read-only Japan financial data. Choose sample for examples, status for one release, watchlist for known issuers or screen for filter matches. Use quote for unsigned terms. Never provide credentials or payment signatures.";
 
 export function withDiscovery(handler, serverInfo, instructions, { http = true, checkout = false } = {}) {

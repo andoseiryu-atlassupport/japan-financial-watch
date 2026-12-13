@@ -6,7 +6,17 @@ Compare Japanese companies' reported earnings across EDINET filings, find the pa
 
 All five free MCP tools publish working arguments in `inputSchema.examples`. On an input error, `error.data.required` names the required fields and `error.data.example` shows a read-only request with `summaryOnly: true`. The example uses fixed public inputs. Adapt it to the intended issuer and dates. The server never runs the example automatically.
 
-## Find a Japanese company by corporate number, EDINET code or website
+## Check a Japanese company by name, corporate number, EDINET code or website
+
+For Japanese company enrichment, pass an exact legal name or a covered website host to the free `japan_finance_status` tool. The following example returns Keyence (6861), its identifiers and the periods and pages available for a financial check.
+
+```json
+{"product":"japan-ir-evidence","code":"株式会社キーエンス","summaryOnly":true}
+```
+
+Check `company.issuerJa`, `corporateNumber`, `edinetCode` and `checkedOn` against your company record. A missing match can mean the company is outside this 34-issuer catalog. Choose a period and metric only after matching the company. For a purchase, use the returned Tokyo code and recheck the amount.
+
+[正式社名から決算資料を検索する例](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/japan-ir-evidence/status?code=%E6%A0%AA%E5%BC%8F%E4%BC%9A%E7%A4%BE%E3%82%AD%E3%83%BC%E3%82%A8%E3%83%B3%E3%82%B9) では、HTTPの無料回答の `companyMatch` に法人番号・EDINET提出者コードが入ります。同じ企業の資料でも、対象期間と数値の掲載ページは指標ごとに確認してください。
 
 The [company index](https://x402-boj-macro-snapshot.vercel.app/guides/japan-issuers.json) maps 34 issuers to Tokyo codes and exact hostnames. In the read-only MCP client, use the resource `japan-listed-companies` for a local match. Check reporting periods separately.
 
@@ -20,12 +30,12 @@ The MCP server resolves identifiers before requesting data by Tokyo code. It doe
 
 ## Read-only plugins
 
-Install a single skill and its free MCP connection from this repository. Choose one client. Review the [plugin files](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.26.0/plugins/japan-financial-watch) and permissions first. These commands add a GitHub marketplace to your client. They require no API key, wallet or local checkout program.
+Install a single skill and its free MCP connection from this repository. Choose one client. Review the [plugin files](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.27.0/plugins/japan-financial-watch) and permissions first. These commands add a GitHub marketplace to your client. They require no API key, wallet or local checkout program.
 
 ### Codex CLI
 
 ```sh
-codex plugin marketplace add andoseiryu-atlassupport/japan-financial-watch --ref v1.26.0
+codex plugin marketplace add andoseiryu-atlassupport/japan-financial-watch --ref v1.27.0
 codex plugin add japan-financial-watch@atlas-japan-finance
 ```
 
@@ -145,7 +155,7 @@ Use the [read-only MCP endpoint](https://x402-boj-macro-snapshot.vercel.app/mcp)
 Install the read-only extension from this repository. Review the permissions when prompted.
 
 ```sh
-gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.26.0
+gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.27.0
 gemini mcp list
 ```
 
@@ -220,7 +230,7 @@ For a coverage and price summary with no checkout actions, use the free [researc
 
 ### Optional local client for operators
 
-Use Node.js 22 or newer. Review the source and dependencies of [v1.26.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.26.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.26.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
+Use Node.js 22 or newer. Review the source and dependencies of [v1.27.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.27.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.27.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
 
 Install only the verified local archive. The examples use a local executable and require no credentials for a free check.
 

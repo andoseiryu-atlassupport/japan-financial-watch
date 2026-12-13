@@ -1,6 +1,6 @@
 {
   "name": "japan-financial-watch",
-  "version": "1.26.0",
+  "version": "1.27.0",
   "description": "Screen Japanese stocks in EDINET filings, check earnings PDF citations and compare economic releases. Free read-only tools and optional x402 quotes. 日本株の決算資料・業績比較・経済統計。",
   "mcpServers": {
     "japan-financial-watch": {

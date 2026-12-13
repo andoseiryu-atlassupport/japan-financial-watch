@@ -15,6 +15,8 @@ Find one figure in a Japanese stock earnings PDF, with the reporting period, sou
 Use `japan_finance_find_earnings` on this connection. It cannot accept a payment. No wallet or key is required.
 
 - Send `{}` to list the covered issuers and dates. This is a limited catalog.
+- Send `{"code":"株式会社キーエンス"}` to match the registered name to Tokyo code 6861. Verify `company.corporateNumber`, `company.edinetCode` and the date `company.checkedOn`. The free tool covers 34 issuers.
+- For one year-over-year change, add `"metric":"revenue"`, `"metric":"operating_income"` or `"metric":"net_income"`. Verify the period, filing, page and price. The free reply includes `questionForMetric` for the corresponding question. Use the returned Tokyo code and that question for a separate quote. The purchase tool does not accept `metric`.
 - Send `{"code":"富士通"}` to see the available metrics and pages. Use `options` for cumulative results, `singleQuarterOptions` for a single quarter and `netIncomeOptions` for profit attributable to owners of the parent.
 - Check one question with the same tool before considering a purchase. Keep the document ID when the chosen option includes one. Check the period, release ID and USDC price. An unsupported question requires a new selection.
 

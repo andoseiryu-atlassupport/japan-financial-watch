@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.andoseiryu-atlassupport/japan-earnings-x402",
   "title": "Japan Financial Watch — Earnings",
-  "description": "Japanese stock earnings PDFs (日本株の決算資料). Find pages for free. Cited x402 purchases on Base.",
-  "version": "1.1.0",
+  "description": "Japanese stock earnings PDFs (日本株の決算資料). Free EDINET company lookup. Cited x402 purchases on Base.",
+  "version": "1.2.0",
   "repository": {
     "url": "https://github.com/andoseiryu-atlassupport/japan-financial-watch",
     "source": "github",

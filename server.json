@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.andoseiryu-atlassupport/japan-financial-watch",
   "title": "Japan Financial Watch",
-  "description": "Japan earnings PDFs (日本株の決算資料), EDINET, BOJ, JGBs, FX, GDP, CPI and bank dates. Free x402 quotes.",
-  "version": "1.26.0",
+  "description": "Japan earnings PDFs (日本株の決算資料), EDINET company financials, BOJ, JGBs, FX, GDP and CPI. x402 quotes.",
+  "version": "1.27.0",
   "repository": {
     "url": "https://github.com/andoseiryu-atlassupport/japan-financial-watch",
     "source": "github"
