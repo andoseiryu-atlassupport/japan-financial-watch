@@ -2,6 +2,14 @@ name: Publish Japan Financial Watch to MCP Registry
 on:
   workflow_dispatch:
     inputs:
+      server:
+        description: Select one server (the earnings server can accept payments)
+        required: true
+        default: watch
+        type: choice
+        options:
+          - watch
+          - earnings
       publish:
         description: Publish the validated public metadata to the official MCP Registry under CC0
         required: true
@@ -27,17 +35,47 @@ jobs:
           curl --fail --silent --show-error --location --retry 3 "https://github.com/modelcontextprotocol/registry/releases/download/v1.8.26/$archive" -o "$archive"
           echo "0236fbded8db89b856ac1497158895350e29343e57d6106647ee30cd570af2e6  $archive" | sha256sum --check
           tar -xzf "$archive" mcp-publisher
-      - name: Check the package and remote MCP server
+      - name: Check one manifest and its remote capabilities
+        working-directory: ${{ inputs.server == 'earnings' && 'earnings' || '.' }}
+        env:
+          REGISTRY_SERVER: ${{ inputs.server }}
         run: |
           set -euo pipefail
-          version=$(jq -er .version package.json)
-          jq -e --arg v "$version" '.version == $v and .name == "io.github.andoseiryu-atlassupport/japan-financial-watch" and .remotes == [{"type":"streamable-http","url":"https://x402-boj-macro-snapshot.vercel.app/mcp"}]' server.json
-          curl -fsS --max-time 20 -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
-            --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"registry-check","version":"1"}}}' \
-            "$(jq -er .remotes[0].url server.json)" | jq -e --arg v "$version" '.result.serverInfo.version == $v'
-          ./mcp-publisher validate
+          endpoint='https://x402-boj-macro-snapshot.vercel.app/mcp'
+          case "$REGISTRY_SERVER" in
+            watch)
+              slug=japan-financial-watch
+              version=$(jq -er .version package.json)
+              ;;
+            earnings)
+              slug=japan-earnings-x402
+              version=1.0.0
+              endpoint="$endpoint/earnings"
+              ;;
+            *) exit 1 ;;
+          esac
+          jq -e --arg v "$version" --arg slug "$slug" --arg url "$endpoint" \
+            '.version == $v and .name == ("io.github.andoseiryu-atlassupport/" + $slug) and .remotes == [{"type":"streamable-http","url":$url}]' server.json
+          rpc() {
+            curl -fsS --max-time 20 -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+              -H 'X-Japan-Finance-Client: seller-check' -A 'JapanFinancialWatch-RegistryVerifier/1.0' \
+              --data "$1" "$endpoint"
+          }
+          rpc '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"registry-check","version":"1"}}}' \
+            | jq -e --arg v "$version" --arg server "$REGISTRY_SERVER" \
+              '.result.serverInfo | .version == $v and ($server != "earnings" or .name == "app.vercel.x402-boj-macro-snapshot/japan-earnings")'
+          rpc '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
+            | jq -e --arg server "$REGISTRY_SERVER" '.result.tools |
+              if $server == "earnings" then
+                map(.name) == ["japan_finance_buy_earnings"] and .[0].annotations.destructiveHint == true
+              else
+                length > 0 and all(.[]; .annotations.readOnlyHint == true)
+              end'
+          "$GITHUB_WORKSPACE/mcp-publisher" validate
       - name: Publish using GitHub OIDC
         if: inputs.publish
+        working-directory: ${{ inputs.server == 'earnings' && 'earnings' || '.' }}
         run: |
-          ./mcp-publisher login github-oidc
-          ./mcp-publisher publish
+          set -euo pipefail
+          "$GITHUB_WORKSPACE/mcp-publisher" login github-oidc
+          "$GITHUB_WORKSPACE/mcp-publisher" publish

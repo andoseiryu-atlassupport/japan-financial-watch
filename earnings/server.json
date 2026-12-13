@@ -1,0 +1,19 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.andoseiryu-atlassupport/japan-earnings-x402",
+  "title": "Japan Financial Watch — Earnings",
+  "description": "Japanese stock earnings PDFs (日本株の決算資料) with cited pages. Free quotes, x402 purchases on Base.",
+  "version": "1.0.0",
+  "repository": {
+    "url": "https://github.com/andoseiryu-atlassupport/japan-financial-watch",
+    "source": "github",
+    "subfolder": "earnings"
+  },
+  "websiteUrl": "https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/main/earnings",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://x402-boj-macro-snapshot.vercel.app/mcp/earnings"
+    }
+  ]
+}
