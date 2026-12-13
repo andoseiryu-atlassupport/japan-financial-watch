@@ -20,12 +20,12 @@ The MCP server resolves identifiers before requesting data by Tokyo code. It doe
 
 ## Read-only plugins
 
-Install a single skill and its free MCP connection from this repository. Choose one client. Review the [plugin files](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.25.0/plugins/japan-financial-watch) and permissions first. These commands add a GitHub marketplace to your client. They require no API key, wallet or local checkout program.
+Install a single skill and its free MCP connection from this repository. Choose one client. Review the [plugin files](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.26.0/plugins/japan-financial-watch) and permissions first. These commands add a GitHub marketplace to your client. They require no API key, wallet or local checkout program.
 
 ### Codex CLI
 
 ```sh
-codex plugin marketplace add andoseiryu-atlassupport/japan-financial-watch --ref v1.25.0
+codex plugin marketplace add andoseiryu-atlassupport/japan-financial-watch --ref v1.26.0
 codex plugin add japan-financial-watch@atlas-japan-finance
 ```
 
@@ -145,7 +145,7 @@ Use the [read-only MCP endpoint](https://x402-boj-macro-snapshot.vercel.app/mcp)
 Install the read-only extension from this repository. Review the permissions when prompted.
 
 ```sh
-gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.25.0
+gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.26.0
 gemini mcp list
 ```
 
@@ -183,6 +183,8 @@ The read-only `japan_finance_quote` tool covers all 20 products and returns the 
 | Check daily TONA and publication stage | `{"product":"boj-overnight-rate"}` |
 | Check Japanese FX intervention | `{"product":"japan-fx-intervention"}` |
 | Check weekly securities flows | `{"product":"japan-portfolio-flows"}` |
+| Find the months with a 20-year JGB auction | `{"product":"jgb-auction-calendar","summaryOnly":true}` |
+| Check a Japanese bond brief's yield and flow dates | `{"product":"japan-bond-market-brief","summaryOnly":true}` |
 | Compare JGB yield changes over time | `{"product":"jgb-curve-trend"}` |
 | Check published wage revisions | `{"product":"japan-wage-release-revisions"}` |
 | Find earnings announcements | `{"product":"japan-ir-announcement-search","codes":["Toyota","Sony"],"category":"earnings"}` |
@@ -191,6 +193,8 @@ The read-only `japan_finance_quote` tool covers all 20 products and returns the 
 | Calculate T+2 for domestic JPY transfers | `{"product":"bank-settlement-date","date":"2026-12-30","days":2}` |
 | Review Japanese corporate guidance revisions | `{"product":"japan-guidance-revision-batch"}` |
 | Verify a particular EDINET filing | `{"product":"disclosure-diff","code":"7203","kind":"interim"}` |
+
+To check a JGB maturity, use the read-only MCP prompt `japan_bond_auction` with `{"years":"20"}` or call `japan_finance_status` directly. Look for 20 in each month's `nominalJgbYears` within `auctionCoverage`. Treasury bills use `treasuryBillMonths`. The combined brief includes the auction schedule. Verify its `curveObservationDate`, `flowWeekStart` and `flowWeekEnd` before choosing a report. The [December example](https://x402-boj-macro-snapshot.vercel.app/guides/japan-bond-auctions.txt) shows how two auctions can fall on one day.
 
 For the daily overnight rate, check `observationDate`, `publishedOn` and `stage` (provisional or final). For monthly BOJ data, ask for a quote directly. The monthly product has no release ID or stored receipt. If delivery is uncertain, check the original transaction before taking any further action.
 
@@ -216,7 +220,7 @@ For a coverage and price summary with no checkout actions, use the free [researc
 
 ### Optional local client for operators
 
-Use Node.js 22 or newer. Review the source and dependencies of [v1.25.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.25.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.25.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
+Use Node.js 22 or newer. Review the source and dependencies of [v1.26.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.26.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.26.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
 
 Install only the verified local archive. The examples use a local executable and require no credentials for a free check.
 
