@@ -10,6 +10,28 @@ Find one figure in a Japanese stock earnings PDF, with the reporting period, sou
 - [Nine companies with higher sales and lower net income](https://x402-boj-macro-snapshot.vercel.app/guides/japan-sales-up-profit-down.txt) lists source pages and filing IDs. Check the filing and period before choosing a question.
 - For read-only discovery, use [Japan Financial Watch](../server.json) at `https://x402-boj-macro-snapshot.vercel.app/mcp`. That connection cannot purchase data.
 
+## Find a reporting period and PDF page for free
+
+Use `japan_finance_find_earnings` on this connection. It cannot accept a payment. No wallet or key is required.
+
+- Send `{}` to list the covered issuers and dates. This is a limited catalog.
+- Send `{"code":"富士通"}` to see the available metrics and pages. Use `options` for cumulative results, `singleQuarterOptions` for a single quarter and `netIncomeOptions` for profit attributable to owners of the parent.
+- Check one question with the same tool before considering a purchase. Keep the document ID when the chosen option includes one. Check the period, release ID and USDC price. An unsupported question requires a new selection.
+
+銘柄の指定を省くと、無料の検索ツールは対象企業の一覧を返します。有料の購入ツールは空の引数でトヨタの連結営業利益を選びます。対象銘柄を探す際は無料の検索ツールを使ってください。
+
+```json
+{
+  "name": "japan_finance_find_earnings",
+  "arguments": {
+    "code": "6702",
+    "period": "2026-09",
+    "docId": "S100ZB0O",
+    "question": "How did consolidated net income attributable to owners of the parent change year over year?"
+  }
+}
+```
+
 ## Quote one question
 
 The [earnings server](server.json) exposes one payment-capable tool over Streamable HTTP at `https://x402-boj-macro-snapshot.vercel.app/mcp/earnings`. Disable wallet auto-payment first. A call **without a payment signature** returns an x402 v2 quote as a tool error with `structuredContent.error` equal to `Payment required` for a supported question. No key or wallet is needed to quote.
