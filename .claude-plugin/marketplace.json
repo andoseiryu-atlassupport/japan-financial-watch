@@ -9,7 +9,7 @@
     {
       "name": "japan-financial-watch",
       "source": "./plugins/japan-financial-watch",
-      "version": "1.27.0",
+      "version": "1.28.0",
       "description": "Check Japanese earnings PDF coverage, EDINET reporting periods and unsigned USDC prices. Includes Japan GDP, CPI, JGBs and FX reserves. 日本株の決算資料と経済指標の無料照会。"
     }
   ]

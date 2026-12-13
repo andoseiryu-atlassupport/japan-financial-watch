@@ -39,8 +39,8 @@ const statusProducts = [...reports, filing, ...otherReleases];
 const bojPaths = new Map([[daily, "/api/boj/overnight-rate"], [monthly, "/api/boj/macro-snapshot"]]);
 const bojNames = new Map([[daily, "Japan Overnight Call Rate (TONA)"], [monthly, "Bank of Japan (BOJ) Macro Data"]]);
 const codes = ["6098", "6758", "6857", "6902", "7203", "7267", "7974", "8001", "8035", "9432"];
-// Sales and operating income for ten issuers stay on issuer PDFs. For these other
-// companies only a filing in the EDINET pilot can answer a one-figure query.
+// This historical export names the EDINET pilot outside the ten live news
+// feeds. Two of these issuers also have an individually checked Q1 statement.
 export const filingOnlyCodes = Object.freeze(["2371", "285A", "4194", "4568", "5334", "6146", "6501", "6532",
   "6535", "6622", "6701", "6702", "6778", "6861", "7011", "7259",
   "8002", "8031", "8053", "8058", "9022", "9602", "9715", "9984"]);
@@ -264,10 +264,46 @@ export function asksForNetIncome(question) {
     || /純(?:利益|損失|損益)|(?:親会社株主|親会社の所有者|当社(?:株主)?)に帰属する(?:中間|当期|四半期)?(?:利益|損失|損益)/.test(q);
 }
 
-// Filing-only issuers and explicit net income questions use EDINET. Never
-// replace a file, period or issuer supplied by the buyer.
+// A Q1 statement is cumulative and covers August through October alone.
+// Match the exact statement page before accepting a quote without a filing ID.
+const octoberStatements = new Map([
+  ["6535", { issuer: "株式会社アイモバイル", publishedOn: "2026-12-10",
+    url: "https://contents.xj-storage.jp/xcontents/AS02942/8dba39f8/6ccb/4db4/9638/ec3116baad6d/140120261207592571.pdf" }],
+  ["6778", { issuer: "株式会社アルチザネットワークス", publishedOn: "2026-12-11",
+    url: "https://www.artiza.co.jp/ir/pdf_souce/261211153014.pdf" }],
+]);
+
+export function firstQuarterReport(code) {
+  const report = octoberStatements.get(code);
+  if (report) return { ...report, periodStart: "2026-08-01", periodEnd: "2026-10-31", page: 8 };
+}
+
+function matchesFirstQuarter(code, row, page, documentUrl, publishedOn) {
+  const report = firstQuarterReport(code);
+  return report && row.source === "issuer_pdf" && row.docId === undefined && row.kind === undefined
+    && row.periodStart === report.periodStart && row.periodEnd === report.periodEnd
+    && row.period === report.periodEnd.slice(0, 7) && page === report.page
+    && report.url === documentUrl && publishedOn === report.publishedOn;
+}
+
+// Preserve explicit EDINET requests, including older filings. When a newer
+// statement covers the exact interval, bind the order to that month and PDF.
 export function pinFilingQuery(query, data) {
   if (query.product !== ir) return query;
+  const statement = firstQuarterReport(query.code);
+  if (data.source === "issuer_pdf") {
+    const fact = data.availableFacts?.[0];
+    check(query.docId === undefined && query.code === data.code && data.coverage === "pilot_catalog"
+      && (!query.period || query.period === "latest" || query.period === data.period)
+      && Array.isArray(data.availableFacts) && data.availableFacts.length === 1
+      && fact?.scope === "連結 / Consolidated" && fact.quarterBasis === undefined
+      && (asksForNetIncome(query.question) ? fact.metric === "net_income" : ["revenue", "operating_income"].includes(fact.metric))
+      && matchesFirstQuarter(query.code, data, fact.page, fact.documentUrl, data.asOf));
+    return { ...query, period: data.period };
+  }
+  if (statement && query.docId === undefined && (!query.period || query.period === "latest")) {
+    check(data.periodEnd > statement.periodEnd);
+  }
   if (asksForNetIncome(query.question)) {
     const fact = data.availableFacts?.[0];
     check(data.source === "EDINET" && data.coverage === "pilot_catalog"
@@ -306,7 +342,7 @@ function validStatsPeriod(id, value) {
   return typeof value === "string" && statsPeriod.test(value) && value.includes("Q") === id.startsWith("real-gdp-");
 }
 const fields = {
-  code: { ...researchIssuerField, description: researchIssuerField.description + " Use docId for an exact EDINET filing. Issuer PDFs and single guidance cover " + codes.join(", ") + "." },
+  code: { ...researchIssuerField, description: researchIssuerField.description + " Use docId for an exact EDINET filing. Q1 reports for 6535 and 6778 cover Aug–Oct 2026. Single guidance and IR feeds cover " + codes.join(", ") + "." },
   codes: { type: "array", items: researchIssuerField, minItems: 1, maxItems: 10, uniqueItems: true,
     description: "For IR announcements choose 1–10 tracked companies. For the guidance batch use 4–10 numeric codes. Omit for all tracked companies." },
   category: { type: "string", enum: irCategories, description: "IR announcement search only. Omit for all categories." },
@@ -543,7 +579,7 @@ export function queryFor(action, args) {
       validate("EDINET figures require a code, filing ID and valid reporting month.", typeof code === "string" && filingCode.test(code)
         && /^S[A-Z0-9]{7}$/.test(docId) && filingPeriod.test(period));
     } else if (filingOnlyCodes.includes(code)) {
-      validate("Use latest or the EDINET reporting month.", filingPeriod.test(period));
+      validate("Use latest or the reporting month.", filingPeriod.test(period));
     } else validate("Earnings PDFs require a supported code and quarter end", codes.includes(code) && periodPattern.test(period));
     if (action === "status" && question === undefined && docId === undefined && args.period === undefined) {
       return new URLSearchParams({ code });
@@ -882,9 +918,16 @@ function earningsChoices(code, data) {
     && data.coverage === "pilot_catalog" && !data.releaseId && !data.purchaseUrl
     && Array.isArray(data.options) && data.options.length > 0 && data.options.length <= 12);
   const fromFiling = filingOnlyCodes.includes(code);
-  function choice({ period, periodStart, periodEnd, metric, publishedOn, page, prepare, quarterBasis }, standalone, netIncome = false) {
-    const needsFiling = fromFiling || netIncome;
+  function choice(item, standalone, netIncome = false) {
+    const { period, periodStart, periodEnd, metric, publishedOn, page, prepare, quarterBasis } = item;
     const query = prepare?.query;
+    const statement = item.source === "issuer_pdf";
+    if (statement) {
+      const report = firstQuarterReport(code);
+      check(!standalone && report && item.sourcePage === report.url + "#page=" + page
+        && matchesFirstQuarter(code, item, page, report.url, publishedOn));
+    }
+    const needsFiling = (fromFiling || netIncome) && !statement;
     check(prepare?.product === ir && query?.code === code && query.period === period
       && reportDay(periodEnd) && period === periodEnd.slice(0, 7)
       && (periodStart === undefined || (reportDay(periodStart) && periodStart <= periodEnd))
@@ -901,7 +944,7 @@ function earningsChoices(code, data) {
       check(quarterBasis === undefined && (needsFiling || !(periodStart === "2026-07-01" && periodEnd === "2026-09-30")));
     }
     return { period, periodStart, periodEnd, metric, publishedOn, page,
-      ...(needsFiling && { docId }), ...(standalone && { quarterBasis }) };
+      ...(needsFiling && { docId }), ...(statement && { source: "issuer_pdf" }), ...(standalone && { quarterBasis }) };
   }
   const options = data.options.map(o => choice(o, false));
   const income = data.netIncomeOptions === undefined ? [] : data.netIncomeOptions;
@@ -1053,6 +1096,7 @@ async function lookup(action, args, request, metric) {
     const pinned = pinFilingQuery(args, data);
     if (pinned !== args) {
       check(data.coverage === "pilot_catalog");
+      if (data.source === "issuer_pdf") Object.assign(result, { source: "issuer_pdf", coverage: "pilot_catalog" });
       args = pinned;
       params = queryFor(action, args);
       result.statusUrl = base + "/status?" + params;
@@ -1111,6 +1155,12 @@ async function walletQuote(args, result, get, combinedPlan) {
   if (args.product === ir && (result.quarterBasis || body.quarterBasis !== undefined)) {
     check(result.quarterBasis && result.quarterBasis === body.quarterBasis && body.code === args.code
       && body.releaseId === result.releaseId && body.periodStart === result.periodStart && body.periodEnd === result.periodEnd);
+  }
+  if (args.product === ir && (result.source === "issuer_pdf" || body.source === "issuer_pdf")) {
+    const fact = result.availableFacts[0];
+    check(result.source === "issuer_pdf" && body.code === args.code && body.releaseId === result.releaseId
+      && body.metric === fact.metric && body.purchaseUrl === result.purchaseUrl
+      && matchesFirstQuarter(args.code, body, body.page, body.documentUrl, body.publishedOn));
   }
   if (args.product === ir && args.docId) {
     check(body.code === args.code && body.docId === args.docId && body.periodEnd === result.periodEnd
@@ -1231,6 +1281,11 @@ function summaryFor(action, args, data) {
     if (data.metric) Object.assign(result, { metric: data.metric, page: data.page });
     if (data.quarterBasis) Object.assign(result, { periodStart: data.periodStart, quarterBasis: data.quarterBasis });
   }
+  if (product === ir && data.source === "issuer_pdf") {
+    const fact = data.availableFacts[0];
+    Object.assign(result, { source: "issuer_pdf", coverage: "pilot_catalog", metric: fact.metric, page: fact.page,
+      periodStart: data.periodStart, publishedOn: data.asOf });
+  }
   if (product === ir && data.source === "EDINET") {
     Object.assign(result, { source: "EDINET", coverage: "pilot_catalog", docId: data.docId });
     if (asksForNetIncome(args.question)) Object.assign(result, { metric: "net_income", periodStart: data.periodStart });
@@ -1250,7 +1305,7 @@ const failure = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, mes
 export const modernVersion = "2026-07-28";
 export const httpVersions = [modernVersion, ...versions.slice(0, 3)];
 export const versionField = "io.modelcontextprotocol/protocolVersion";
-const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.27.0" };
+const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.28.0" };
 const readInstructions = "Read-only Japan financial data. Choose sample for examples, status for one release, watchlist for known issuers or screen for filter matches. Use quote for unsigned terms. Never provide credentials or payment signatures.";
 
 export function withDiscovery(handler, serverInfo, instructions, { http = true, checkout = false } = {}) {

@@ -30,12 +30,12 @@ The MCP server resolves identifiers before requesting data by Tokyo code. It doe
 
 ## Read-only plugins
 
-Install a single skill and its free MCP connection from this repository. Choose one client. Review the [plugin files](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.27.0/plugins/japan-financial-watch) and permissions first. These commands add a GitHub marketplace to your client. They require no API key, wallet or local checkout program.
+Install a single skill and its free MCP connection from this repository. Choose one client. Review the [plugin files](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.28.0/plugins/japan-financial-watch) and permissions first. These commands add a GitHub marketplace to your client. They require no API key, wallet or local checkout program.
 
 ### Codex CLI
 
 ```sh
-codex plugin marketplace add andoseiryu-atlassupport/japan-financial-watch --ref v1.27.0
+codex plugin marketplace add andoseiryu-atlassupport/japan-financial-watch --ref v1.28.0
 codex plugin add japan-financial-watch@atlas-japan-finance
 ```
 
@@ -112,17 +112,29 @@ For Toyota, Sony, Nintendo, Honda, DENSO, Recruit, NTT, ITOCHU, Advantest and To
 
 For July–September 2026 alone, ask “How did consolidated operating income change year over year for July-September 2026 alone?” with `period` set to `2026-09`. Check `periodStart` and `quarterBasis` on the quote. `reported` identifies a figure stated for the quarter. `interim_minus_first_quarter` means the service subtracts the first quarter from the six-month figure for each year using the published amounts in JPY millions.
 
+## December 2026 Japan earnings | 7月決算企業の2027年7月期第1四半期
+
+[アイモバイルの売上高 / i-mobile sales, 6535.T](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/japan-ir-evidence/status?code=6535&period=2026-10&metric=revenue&via=guide) · [アルチザネットワークスの純利益 / Artiza Networks net income, 6778.T](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/japan-ir-evidence/status?code=6778&period=2026-10&metric=net_income&via=guide)
+
+The two links check coverage and price for free. The December 10 and 11 statements compare August–October 2026 with August–October 2025. Each covers consolidated sales, operating profit or loss and net income attributable to owners of the parent. Verify page 8 of the selected issuer PDF. The July 2026 annual EDINET filing remains a separate choice.
+
+```json
+{"product":"japan-ir-evidence","code":"6778.T","period":"2026-10","metric":"net_income"}
+```
+
+無料の `japan_finance_status` に上の引数を渡します。対象期間は8月1日から10月31日です。決算短信の損益計算書から前年同期との差額を円で返します。前年が赤字の場合は増減率が null になります。アイモバイルの利益の増減率は百万円単位からの計算値で、会社の公表欄は空欄（横線）です。
+
 ## Find Japanese net income with a page citation
 
 [トヨタの親会社帰属の中間純利益を事前確認 / Check Toyota net income for April–September 2026](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/japan-ir-evidence/status?code=7203&period=2026-09&question=How+did+consolidated+net+income+attributable+to+owners+of+the+parent+change+year+over+year%3F&docId=S100ZCG0&via=guide)
 
-Check `netIncomeOptions` for a filing and both period dates. Reuse that document ID and period in `japan_finance_status`, for example
+For an EDINET report, check `netIncomeOptions` for a filing and both period dates. Reuse that document ID and period in `japan_finance_status`, for example
 
 ```json
 {"product":"japan-ir-evidence","code":"7203","period":"2026-09","docId":"S100ZCG0","question":"How did consolidated net income attributable to owners of the parent change year over year?","summaryOnly":true}
 ```
 
-`net_income` means consolidated profit attributable to owners of the parent. The paid comparison uses the two columns on one EDINET page, converts reported thousands or millions of yen to JPY and calculates the year-over-year change. Check the basis for each company. Sony's net income covers the amount attributable to Sony shareholders across operations, including discontinued operations in the prior period. EPS, consensus, adjustments and individual quarters are outside this net income check.
+`net_income` means consolidated profit attributable to owners of the parent. This EDINET comparison uses the two columns on one EDINET page, converts reported thousands or millions of yen to JPY and calculates the year-over-year change. Check the basis for each company. Sony's net income covers the amount attributable to Sony shareholders across operations, including discontinued operations in the prior period. EPS, consensus, adjustments and individual quarters are outside this EDINET check.
 
 ## Find a filing from a ticker
 
@@ -142,7 +154,7 @@ Use `{"product":"japan-ir-evidence","code":"NYSE:TM","question":"What was consol
 {"product":"japan-ir-evidence","code":"285A.T","question":"How did consolidated revenue change year over year?"}
 ```
 
-For the 24 issuers covered only through the EDINET pilot, a ticker selects the newest reporting period in the catalog. Check the filing ID, reporting period and PDF page. The quoted URL pins that document. The 10 companies already covered by issuer PDFs keep those default sources for sales and operating income. Parent net income always uses EDINET. Specifying a filing ID selects EDINET for any supported company.
+A ticker selects the newest supported period in the catalog. Check the source, both dates and PDF page. For 6535 and 6778, October 2026 points to the issuer's Q1 statement. July 2026 points to EDINET. For the ten March year-end issuers with IR feeds, sales and operating income default to issuer PDFs. Specifying a filing ID selects EDINET for any supported company. Use the exact quoted URL to keep the same document.
 
 東京市場の銘柄は `285A`、`285A.T`、`TSE:285A`、`JPX:285A` の形式で検索できます。[収録企業と対象期間](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/disclosure-watchlist)を確認できます。EDINETの収録範囲は一部の企業・期間に限ります。見積もりを承認する前に書類管理番号と決算期を確認してください。
 
@@ -155,7 +167,7 @@ Use the [read-only MCP endpoint](https://x402-boj-macro-snapshot.vercel.app/mcp)
 Install the read-only extension from this repository. Review the permissions when prompted.
 
 ```sh
-gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.27.0
+gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.28.0
 gemini mcp list
 ```
 
@@ -230,7 +242,7 @@ For a coverage and price summary with no checkout actions, use the free [researc
 
 ### Optional local client for operators
 
-Use Node.js 22 or newer. Review the source and dependencies of [v1.27.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.27.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.27.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
+Use Node.js 22 or newer. Review the source and dependencies of [v1.28.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.28.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.28.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
 
 Install only the verified local archive. The examples use a local executable and require no credentials for a free check.
 

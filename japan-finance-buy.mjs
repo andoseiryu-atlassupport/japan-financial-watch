@@ -357,6 +357,14 @@ function matchesRelease(quote, { product, data, sources }) {
   if (product === ir) {
     if (data.code !== params.get("code") || data.releaseId !== quote.releaseId) return false;
     const docId = params.get("docId");
+    if (quote.source === "issuer_pdf") {
+      const fact = quote.availableFacts[0];
+      const url = fact.documentUrl + "#page=" + fact.page;
+      return !docId && data.docId === undefined && data.kind === undefined && data.metric === fact.metric
+        && data.scope === fact.scope && data.unit === "JPY" && data.periodStart === quote.periodStart
+        && data.current?.periodEnd === quote.periodEnd && data.evidence?.publishedOn === quote.asOf
+        && data.evidence.page === fact.page && data.evidence.url === url && sources.some(source => source.url === url);
+    }
     if (asksForNetIncome(params.get("question")) && (!docId || data.metric !== "net_income"
         || data.scope !== "連結 / Consolidated" || data.unit !== "JPY"
         || data.evidence?.page !== quote.availableFacts?.[0]?.page)) return false;
