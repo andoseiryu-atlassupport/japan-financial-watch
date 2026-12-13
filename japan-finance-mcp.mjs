@@ -1305,7 +1305,7 @@ const failure = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, mes
 export const modernVersion = "2026-07-28";
 export const httpVersions = [modernVersion, ...versions.slice(0, 3)];
 export const versionField = "io.modelcontextprotocol/protocolVersion";
-const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.28.0" };
+const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.28.1" };
 const readInstructions = "Read-only Japan financial data. Choose sample for examples, status for one release, watchlist for known issuers or screen for filter matches. Use quote for unsigned terms. Never provide credentials or payment signatures.";
 
 export function withDiscovery(handler, serverInfo, instructions, { http = true, checkout = false } = {}) {

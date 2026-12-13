@@ -24,7 +24,7 @@ const guidance = "japan-guidance-revision";
 const batch = "japan-guidance-revision-batch";
 const prices = new Map([
   [ir, ["10000", "100000"]], [stats, ["10000", "50000"]], [filing, ["200000"]],
-  [guidance, ["50000"]], [batch, ["200000"]],
+  [guidance, ["50000"]], [batch, ["50000", "200000"]],
 ]);
 const help = [
   'japan-finance-buy --product japan-ir-evidence --code 7203 --period latest --question "How did operating income change?"',

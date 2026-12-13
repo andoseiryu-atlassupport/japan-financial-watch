@@ -30,12 +30,12 @@ The MCP server resolves identifiers before requesting data by Tokyo code. It doe
 
 ## Read-only plugins
 
-Install a single skill and its free MCP connection from this repository. Choose one client. Review the [plugin files](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.28.0/plugins/japan-financial-watch) and permissions first. These commands add a GitHub marketplace to your client. They require no API key, wallet or local checkout program.
+Install a single skill and its free MCP connection from this repository. Choose one client. Review the [plugin files](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.28.1/plugins/japan-financial-watch) and permissions first. These commands add a GitHub marketplace to your client. They require no API key, wallet or local checkout program.
 
 ### Codex CLI
 
 ```sh
-codex plugin marketplace add andoseiryu-atlassupport/japan-financial-watch --ref v1.28.0
+codex plugin marketplace add andoseiryu-atlassupport/japan-financial-watch --ref v1.28.1
 codex plugin add japan-financial-watch@atlas-japan-finance
 ```
 
@@ -167,7 +167,7 @@ Use the [read-only MCP endpoint](https://x402-boj-macro-snapshot.vercel.app/mcp)
 Install the read-only extension from this repository. Review the permissions when prompted.
 
 ```sh
-gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.28.0
+gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.28.1
 gemini mcp list
 ```
 
@@ -242,7 +242,7 @@ For a coverage and price summary with no checkout actions, use the free [researc
 
 ### Optional local client for operators
 
-Use Node.js 22 or newer. Review the source and dependencies of [v1.28.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.28.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.28.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
+Use Node.js 22 or newer. Review the source and dependencies of [v1.28.1](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.28.1) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.28.1). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
 
 Install only the verified local archive. The examples use a local executable and require no credentials for a free check.
 
@@ -322,6 +322,8 @@ The buyer checks all unpaid quotes first. Each filing settles separately. A late
 ## Buy a single report from an approved quote
 
 The direct buyer accepts MCP quotes for earnings PDF answers, economic release comparisons, single EDINET reports and guidance revisions for one company or a batch. These examples check live coverage and price for free.
+
+[Check Japanese guidance revisions for free](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/japan-guidance-revision-batch/status). The batch compares each issuer's old and revised full-year forecasts, with dates and reasons. Check `matches` before choosing a batch. A quote requires at least four covered revisions. From December 13, 2026 at 22:00 JST until December 16 at 22:00 JST, the batch costs 0.05 USDC. The regular batch price is 0.20 USDC. Confirm the live amount before signing. A saved quote must be refreshed if its price changes.
 
 ```sh
 ./node_modules/.bin/japan-finance-buy --product japan-ir-evidence --code 7203 --question "What was the YoY percentage change in consolidated operating income?"
