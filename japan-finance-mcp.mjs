@@ -175,6 +175,8 @@ const fields = {
   period: { type: "string", pattern: "^(?:latest|20\\d{2}-(?:0[1-9]|1[0-2]|Q[1-4]))$",
     description: "Earnings period end YYYY-MM or latest. For japan-official-data-search use YYYY-MM, or YYYY-QN for real GDP. Omit for latest." },
   docId: { type: "string", pattern: "^S[A-Z0-9]{7}$", description: "For japan-ir-evidence use the matching EDINET code and docId from a screen or watchlist." },
+  metric: { type: "string", enum: ["revenue", "operating_income", "net_income"], description:
+    "japan-ir-evidence only. Use with code instead of question for consolidated YoY changes over the reporting period. Net income is attributable to owners of the parent. For a single quarter use question." },
   question: { type: "string", minLength: 1, maxLength: 280, description:
     "Public URL text in Japanese or English. Choose one yen figure or its YoY change. Revenue, operating income, parent net income (純利益) or capex. No ADR units or currency conversion." },
   series: { type: "string", enum: series, description: "Select one statistic for an official observation or release change. Defaults to cpi-core-yoy." },
@@ -243,7 +245,9 @@ function tool(action, description, products, additional = {}) {
     name: "japan_finance_" + action, description,
     ...(action === "quote" && { outputSchema: quoteOutput(products) }),
     inputSchema: { type: "object",
-      examples: action === "quote" ? quoteExamples : action === "status" ? [{ product: ir, code: "7203" }] : [{ product: ir }],
+      examples: action === "quote" ? quoteExamples : action === "status" ? [
+        { product: ir, code: "7203" }, { product: ir, code: "2371", period: "2026-09", docId: "S100ZBT9", metric: "net_income" },
+      ] : [{ product: ir }],
       properties: { product: { type: "string", enum: products, description: action === "quote"
         ? "Select one data request. Use disclosure-diff for EDINET, japan-ir-evidence for one cited answer, japan-stat-release-diff for a release change. See examples for all products."
         : "Select one Japanese data product." }, ...additional },
@@ -254,7 +258,7 @@ function tool(action, description, products, additional = {}) {
 
 const tools = [
   tool("sample", "Preview a historical JSON response and its citations for free. To check the current release use japan_finance_status.", reports),
-  tool("status", "Find covered releases and source pages for one issuer or series. For Japan earnings PDFs (日本株の決算資料) use japan-ir-evidence alone to list issuers, code to list periods, then one question to check coverage. Free. For several filings use japan_finance_watchlist.", statusProducts, fields),
+  tool("status", "Find covered releases and source pages for one issuer or series. For Japan earnings PDFs (日本株の決算資料) use japan-ir-evidence alone to list issuers, code to list periods, then one metric or question. Free. For several filings use japan_finance_watchlist.", statusProducts, fields),
   tool("quote", "Get an unsigned x402 quote in Base USDC once the product and inputs are known. Pin releaseId when available. For a combined EDINET order supply 2–10 codes and kind. This tool cannot pay. Only a separately approved wallet can sign.", [...statusProducts, monthly, ...calendars], {
     ...fields,
     codes: { ...fields.codes, description: "For IR announcements use 1–10 companies. For disclosure-diff use 2–10 companies and an explicit kind for one payment. For the guidance batch use 4–10 numeric codes." },
@@ -745,7 +749,7 @@ function releaseDetails(args, data) {
   return { asOf };
 }
 
-async function lookup(action, args, request) {
+async function lookup(action, args, request, metric) {
   const signal = AbortSignal.timeout(30_000);
   const get = async (url, status) => {
     const response = await request(url, {
@@ -800,6 +804,17 @@ async function lookup(action, args, request) {
     const data = await (await get(result.statusUrl, 200)).json();
     check(data.product === args.product);
     atomic(data.releasePrice);
+    // A compact request is for exactly one consolidated YoY figure. Check the
+    // match before following even an unsigned quote and project only safe data.
+    if (metric && data.releaseId) {
+      // An EDINET page can cover both sales and operating income.
+      check(data.code === args.code && Array.isArray(data.availableFacts) && data.availableFacts.length <= 100);
+      const matches = data.availableFacts.filter(f => f?.metric === metric && f.scope === "連結 / Consolidated");
+      const [fact] = matches;
+      check(matches.length === 1 && fact.quarterBasis === undefined
+        && fact.comparablePriorYear === true && Number.isSafeInteger(fact.page) && fact.page > 0);
+      Object.assign(result, { metric, page: fact.page });
+    }
     if (action === "status" && args.product === ir && args.question === undefined) {
       return args.code === undefined ? earningsDirectory(data) : earningsChoices(args.code, data);
     }
@@ -995,6 +1010,7 @@ function summaryFor(action, args, data) {
     check(data.code === code && reportDay(data.periodEnd) && data.period === data.periodEnd.slice(0, 7)
       && (!args.period || args.period === "latest" || data.period === args.period));
     Object.assign(result, { period: data.period, periodEnd: data.periodEnd });
+    if (data.metric) Object.assign(result, { metric: data.metric, page: data.page });
     if (data.quarterBasis) Object.assign(result, { periodStart: data.periodStart, quarterBasis: data.quarterBasis });
   }
   if (product === ir && data.source === "EDINET") {
@@ -1016,7 +1032,7 @@ const failure = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, mes
 export const modernVersion = "2026-07-28";
 export const httpVersions = [modernVersion, ...versions.slice(0, 3)];
 export const versionField = "io.modelcontextprotocol/protocolVersion";
-const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.23.0" };
+const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.24.0" };
 const readInstructions = "Read-only Japan financial data. Choose sample for examples, status for one release, watchlist for known issuers or screen for filter matches. Use quote for unsigned terms. Never provide credentials or payment signatures.";
 
 export function withDiscovery(handler, serverInfo, instructions, { http = true, checkout = false } = {}) {
@@ -1093,8 +1109,15 @@ export function createSession(request = fetch, { stateless = false } = {}) {
     if (!isObject(params.arguments)) return inputFailure(id, spec, null, "Expected an object of arguments.");
     try {
       const action = params.name.slice("japan_finance_".length);
-      const { summaryOnly = false, ...args } = params.arguments;
+      const { summaryOnly = false, metric, ...args } = params.arguments;
       validate("summaryOnly must be a boolean", typeof summaryOnly === "boolean");
+      if (metric !== undefined) {
+        validate("Select one supported earnings metric and code, without question.",
+          (action === "status" || action === "quote") && args.product === ir && typeof args.code === "string"
+          && !Object.hasOwn(args, "question") && fields.metric.enum.includes(metric));
+        const term = metric === "net_income" ? "net income attributable to owners of the parent" : metric.replaceAll("_", " ");
+        args.question = "How did consolidated " + term + " change year over year?";
+      }
       if (args.code !== undefined && [ir, filing, guidance].includes(args.product)) {
         args.code = tokyoIssuer(args.code);
       }
@@ -1102,7 +1125,7 @@ export function createSession(request = fetch, { stateless = false } = {}) {
           (action === "quote" && args.product === filing))) {
         args.codes = args.codes.map(tokyoIssuer);
       }
-      const data = await lookup(action, args, request);
+      const data = await lookup(action, args, request, metric);
       if (summaryOnly) {
         const details = summaryFor(action, args, data);
         return reply({ content: [{ type: "text", text: JSON.stringify(details) }], structuredContent: details });

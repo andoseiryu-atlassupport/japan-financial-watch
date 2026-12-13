@@ -1,0 +1,9 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "jfw": {
+      "type": "streamable-http",
+      "url": "https://x402-boj-macro-snapshot.vercel.app/mcp"
+    }
+  }
+}

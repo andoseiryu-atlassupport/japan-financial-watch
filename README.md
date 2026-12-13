@@ -6,6 +6,38 @@ Compare Japanese companies' reported earnings across EDINET filings, find the pa
 
 All five free MCP tools publish working arguments in `inputSchema.examples`. On an input error, `error.data.required` names the required fields and `error.data.example` shows a read-only request with `summaryOnly: true`. The example uses fixed public inputs. Adapt it to the intended issuer and dates. The server never runs the example automatically.
 
+## Read-only plugins
+
+Install a single skill and its free MCP connection from this repository. Choose one client. Review the [plugin files](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.24.0/plugins/japan-financial-watch) and permissions first. These commands add a GitHub marketplace to your client. They require no API key, wallet or local checkout program.
+
+### Codex CLI
+
+```sh
+codex plugin marketplace add andoseiryu-atlassupport/japan-financial-watch --ref v1.24.0
+codex plugin add japan-financial-watch@atlas-japan-finance
+```
+
+### Claude Code
+
+```sh
+claude plugin marketplace add andoseiryu-atlassupport/japan-financial-watch
+claude plugin install japan-financial-watch@atlas-japan-finance
+```
+
+Start a new session. Ask “Use Japan Financial Watch to find the reporting periods and PDF pages available for Toyota earnings. No purchase.” The public MCP server receives the lookup inputs. Use public company names, codes and dates only. A summary gives coverage and an estimate. The plugin cannot sign or pay.
+
+「Japan Financial Watchで五大商社の半期報告書の対象期間と、比較できる項目を調べて。購入はしないで」と依頼できます。公開情報だけを入力してください。対象企業と期間には限りがあります。
+
+### Check one reported figure
+
+On the read-only server, call `japan_finance_status` with these arguments to check the EDINET page and price for Kakaku.com's year-over-year change in net income attributable to owners of the parent.
+
+```json
+{"summaryOnly":true,"product":"japan-ir-evidence","code":"2371","docId":"S100ZBT9","period":"2026-09","metric":"net_income"}
+```
+
+Use the same arguments and the returned `releaseId` in `japan_finance_quote` for an unsigned estimate. The `metric` field also accepts `revenue` or `operating_income`. These are consolidated comparisons for the full reporting period. For a single quarter, omit `metric` and supply one explicit `question`. The two fields are mutually exclusive.
+
 ## Screen Japanese stocks for free
 
 Which companies grew revenue while operating profit fell in April–September 2026? [Run this free EDINET screen](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/disclosure-watchlist?screen=revenue-up-profit-down&kind=interim&periodStart=2026-04-01&periodEnd=2026-09-30) or call `japan_finance_screen` with
@@ -101,7 +133,7 @@ Use the [read-only MCP endpoint](https://x402-boj-macro-snapshot.vercel.app/mcp)
 Install the read-only extension from this repository. Review the permissions when prompted.
 
 ```sh
-gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.23.0
+gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.24.0
 gemini mcp list
 ```
 
@@ -172,7 +204,7 @@ For a coverage and price summary with no checkout actions, use the free [researc
 
 ### Optional local client for operators
 
-Use Node.js 22 or newer. Review the source and dependencies of [v1.23.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.23.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.23.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
+Use Node.js 22 or newer. Review the source and dependencies of [v1.24.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.24.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.24.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
 
 Install only the verified local archive. The examples use a local executable and require no credentials for a free check.
 

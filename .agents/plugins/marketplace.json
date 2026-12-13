@@ -1,0 +1,20 @@
+{
+  "name": "atlas-japan-finance",
+  "interface": {
+    "displayName": "Atlas Japan Finance"
+  },
+  "plugins": [
+    {
+      "name": "japan-financial-watch",
+      "source": {
+        "source": "local",
+        "path": "./plugins/japan-financial-watch"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Finance"
+    }
+  ]
+}

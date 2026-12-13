@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "jfw": {
+      "type": "http",
+      "url": "https://x402-boj-macro-snapshot.vercel.app/mcp"
+    }
+  }
+}

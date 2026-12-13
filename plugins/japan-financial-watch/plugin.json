@@ -1,0 +1,41 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "japan-financial-watch",
+  "version": "1.24.0",
+  "description": "Check Japanese earnings PDF coverage, EDINET reporting periods and unsigned USDC prices. Includes Japan GDP, CPI, JGBs and FX reserves. 日本株の決算資料と経済指標の無料照会。",
+  "author": {
+    "name": "Atlas Support",
+    "url": "https://github.com/andoseiryu-atlassupport/japan-financial-watch"
+  },
+  "homepage": "https://x402-boj-macro-snapshot.vercel.app/llms.txt",
+  "repository": "https://github.com/andoseiryu-atlassupport/japan-financial-watch",
+  "keywords": [
+    "japan",
+    "earnings",
+    "edinet",
+    "financial-data",
+    "jgb",
+    "x402"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Japan Financial Watch",
+        "shortDescription": "Find Japanese financial filings and get free estimates",
+        "longDescription": "Check Japanese earnings PDF coverage, EDINET reporting periods and unsigned USDC prices. Includes Japan GDP, CPI, JGBs and FX reserves. 日本株の決算資料と経済指標の無料照会。",
+        "developerName": "Atlas Support",
+        "category": "Finance",
+        "capabilities": [
+          "Read"
+        ],
+        "websiteURL": "https://x402-boj-macro-snapshot.vercel.app/llms.txt",
+        "defaultPrompt": [
+          "Find Toyota earnings PDF coverage for September 2026. Show periods and pages only.",
+          "五大商社の半期報告書の対象期間と比較できる項目を、購入せずに確認して。",
+          "Check coverage and price for the latest Japanese core CPI change. Do not buy."
+        ],
+        "brandColor": "#15645A"
+      }
+    }
+  }
+}
