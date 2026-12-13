@@ -72,15 +72,15 @@ for (const [code, names] of Object.entries({
   "6622": ["daihen", "ダイヘン", "daihen corporation"],
   "6701": ["nec", "日本電気", "nec corporation"],
   "6702": ["fujitsu", "富士通", "fujitsu limited"],
-  "6758": ["sony", "ソニー", "ソニーグループ", "sony group corporation", "sony group", "ソニーグループ株式会社"],
+  "6758": ["sony", "ソニー", "ソニーグループ", "sony group corporation", "sony group", "ソニーグループ株式会社", "nyse:sony"],
   "6778": ["artiza networks", "アルチザネットワークス", "artiza networks, inc."],
   "6857": ["advantest", "アドバンテスト", "advantest corporation", "株式会社アドバンテスト"],
   "6861": ["keyence", "キーエンス", "keyence corporation"],
   "6902": ["denso", "デンソー", "denso corporation", "株式会社デンソー"],
   "7011": ["mitsubishi heavy industries", "三菱重工業", "三菱重工", "mhi", "三菱重工業株式会社", "mitsubishi heavy industries, ltd."],
-  "7203": ["toyota", "トヨタ", "トヨタ自動車", "toyota motor corporation", "toyota motor", "トヨタ自動車株式会社"],
+  "7203": ["toyota", "トヨタ", "トヨタ自動車", "toyota motor corporation", "toyota motor", "トヨタ自動車株式会社", "nyse:tm"],
   "7259": ["aisin", "アイシン", "aisin corporation"],
-  "7267": ["honda", "ホンダ", "本田技研工業", "honda motor co., ltd.", "honda motor", "本田技研工業株式会社"],
+  "7267": ["honda", "ホンダ", "本田技研工業", "honda motor co., ltd.", "honda motor", "本田技研工業株式会社", "nyse:hmc"],
   "7974": ["nintendo", "任天堂", "nintendo co., ltd.", "任天堂株式会社"],
   "8001": ["itochu", "伊藤忠商事", "itochu corporation", "伊藤忠", "伊藤忠商事株式会社"],
   "8002": ["marubeni", "丸紅", "marubeni corporation", "丸紅株式会社"],
@@ -111,7 +111,7 @@ export function tokyoIssuer(input) {
 
 export const issuerField = Object.freeze({
   type: "string", minLength: 1, maxLength: 64,
-  description: "One Tokyo ticker (7203, 7203.T, TSE:7203, 285A) or covered company name (Toyota, ソニー, Kioxia). Review the resolved code and period before approval.",
+  description: "Tokyo code (7203.T, 285A), name (Toyota, ソニー) or NYSE:TM, NYSE:HMC, NYSE:SONY for the issuer's yen figures. Verify the Tokyo code and period.",
 });
 
 // One unambiguous bottom-line metric, shared by the preflight and local
@@ -174,9 +174,9 @@ const fields = {
   kind: { type: "string", enum: filingKinds, description: "EDINET filing only. Omit for latest of either kind." },
   period: { type: "string", pattern: "^(?:latest|20\\d{2}-(?:0[1-9]|1[0-2]|Q[1-4]))$",
     description: "Earnings period end YYYY-MM or latest. For japan-official-data-search use YYYY-MM, or YYYY-QN for real GDP. Omit for latest." },
-  docId: { type: "string", pattern: "^S[A-Z0-9]{7}$", description: "For japan-ir-evidence only. Use the code and docId from an EDINET screen or watchlist to ask about reported revenue, operating income or net income attributable to owners of the parent." },
+  docId: { type: "string", pattern: "^S[A-Z0-9]{7}$", description: "For japan-ir-evidence use the matching EDINET code and docId from a screen or watchlist." },
   question: { type: "string", minLength: 1, maxLength: 280, description:
-    "For earnings status, supply only code to list covered periods and metrics. For a specific release or quote, ask about revenue, operating income, parent net income (純利益), capex or a YoY change in Japanese or English. Questions are public URL parameters." },
+    "Public URL text in Japanese or English. Choose one yen figure or its YoY change. Revenue, operating income, parent net income (純利益) or capex. No ADR units or currency conversion." },
   series: { type: "string", enum: series, description: "Select one statistic for an official observation or release change. Defaults to cpi-core-yoy." },
 };
 
@@ -253,9 +253,9 @@ function tool(action, description, products, additional = {}) {
 }
 
 const tools = [
-  tool("sample", "Show a free historical example of the response and citations for a supported product. Use this to inspect JSON fields before choosing a report. For Japan earnings PDFs, GDP and CPI, nextSteps links to current coverage.", reports),
-  tool("status", "Check current coverage for Japan earnings PDFs (日本株の決算資料), sales, operating income or parent net income (純利益) YoY, EDINET, IR announcements, guidance, TONA, JGB yields, bond auctions, portfolio flows, FX intervention and reserves, GDP, CPI and wages. For japan-ir-evidence, omit code to browse issuers or use code alone for cumulative and single-quarter options. Add a question for the free release ID, price and evidence check. Use watchlist for several EDINET issuers.", statusProducts, fields),
-  tool("quote", "Get an unsigned Base USDC quote for any of 20 Japanese financial data products. No wallet or key. Check coverage with japan_finance_status or select EDINET filings with japan_finance_watchlist first. Use code plus one question for earnings PDFs, series for CPI or GDP, code for guidance, and codes plus kind for 2–10 filings in one payment. For BOJ monthly data, daily TONA, JGB or FX use product alone. Pin releaseId for versioned reports. Only an approved wallet can pay the quoted total.", [...statusProducts, monthly, ...calendars], {
+  tool("sample", "Preview a historical JSON response and its citations for free. To check the current release use japan_finance_status.", reports),
+  tool("status", "Find covered releases and source pages for one issuer or series. For Japan earnings PDFs (日本株の決算資料) use japan-ir-evidence alone to list issuers, code to list periods, then one question to check coverage. Free. For several filings use japan_finance_watchlist.", statusProducts, fields),
+  tool("quote", "Get an unsigned x402 quote in Base USDC once the product and inputs are known. Pin releaseId when available. For a combined EDINET order supply 2–10 codes and kind. This tool cannot pay. Only a separately approved wallet can sign.", [...statusProducts, monthly, ...calendars], {
     ...fields,
     codes: { ...fields.codes, description: "For IR announcements use 1–10 companies. For disclosure-diff use 2–10 companies and an explicit kind for one payment. For the guidance batch use 4–10 numeric codes." },
     date: { type: "string", pattern: datePattern.source, description: "Bank calendars only. Defaults to today in Tokyo." },
@@ -264,22 +264,23 @@ const tools = [
   }),
   {
     name: "japan_finance_watchlist",
-    description: "Compare Japanese stocks using EDINET filings (有価証券報告書・半期報告書). Check 1–10 codes for free. For Japan’s five trading houses (五大商社) use 8001, 8002, 8031, 8053 and 8058 with kind interim. For 2–10 comparable reports, japan_finance_quote accepts codes and kind for a single payment. See reporting periods, available earnings metrics, filing IDs and total Base USDC cost before buying. For a single figure use japan_finance_status with product japan-ir-evidence, code, docId and a question. This tool cannot pay.",
-    inputSchema: { type: "object", examples: [{ codes: ["7203", "7267"], kind: "interim" }], properties: {
+    description: "Match 1–10 chosen Japanese stocks to EDINET filings (有価証券報告書・半期報告書). Compare periods and metric coverage, then choose reports for japan_finance_quote. Free one-time lookup. No alerts or saved list.",
+    inputSchema: { type: "object", examples: [{ codes: ["7203", "7267"], kind: "interim" },
+      { codes: ["8001", "8002", "8031", "8053", "8058"], kind: "interim" }], properties: {
       codes: { type: "array", items: issuerField, minItems: 1, maxItems: maxFilings,
-        uniqueItems: true, description: "Tokyo tickers or covered names such as Toyota, Honda and デンソー. Resolved codes appear in request URLs." },
+        uniqueItems: true, description: "Issuers to compare. Japan's five trading houses (五大商社) are 8001, 8002, 8031, 8053 and 8058." },
       kind: { type: "string", enum: filingKinds, description: "Annual or interim. Omit for the latest available filing of either kind." },
     }, required: ["codes"], additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   },
   {
     name: "japan_finance_screen",
-    description: "Screen Japanese stocks by year-over-year revenue and either operating profit or net income attributable to owners of the parent (増収営業減益・増収最終減益). Uses the most recent cataloged EDINET filing per code and kind in a limited pilot. Requires both fiscal dates. Free matching codes and coverage counts. Up to 10 matches include an optional unsigned comparison plan. No wallet access.",
+    description: "Find Japanese stocks whose revenue and operating or parent net profit rose or fell YoY (増収営業減益・増収最終減益). Free EDINET pilot screen. Supply exact fiscal dates and one filter. Returns matching codes and coverage.",
     inputSchema: { type: "object", examples: [{
       screen: "revenue-up-net-income-down", kind: "interim", periodStart: "2026-04-01", periodEnd: "2026-09-30",
     }], properties: {
       screen: { type: "string", enum: screens, description: "Use profit for operating profit, net-income for profit attributable to owners of the parent. Both comparisons are strict. Flat figures do not match." },
-      kind: { type: "string", enum: filingKinds },
+      kind: { type: "string", enum: filingKinds, description: "Choose annual or interim filings for this fiscal period." },
       periodStart: { type: "string", pattern: datePattern.source, description: "First day of the fiscal period, e.g. 2026-04-01." },
       periodEnd: { type: "string", pattern: datePattern.source, description: "Last day of the fiscal period, e.g. 2026-09-30." },
       codes: { type: "array", items: issuerField, minItems: 1, maxItems: maxFilings,
@@ -1015,8 +1016,8 @@ const failure = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, mes
 export const modernVersion = "2026-07-28";
 export const httpVersions = [modernVersion, ...versions.slice(0, 3)];
 export const versionField = "io.modelcontextprotocol/protocolVersion";
-const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.22.0" };
-const readInstructions = "Read-only Japan financial data previews and unsigned quotes. Never provide credentials or payment signatures.";
+const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.23.0" };
+const readInstructions = "Read-only Japan financial data. Choose sample for examples, status for one release, watchlist for known issuers or screen for filter matches. Use quote for unsigned terms. Never provide credentials or payment signatures.";
 
 export function withDiscovery(handler, serverInfo, instructions, { http = true, checkout = false } = {}) {
   const supported = http ? httpVersions : [modernVersion, ...versions];

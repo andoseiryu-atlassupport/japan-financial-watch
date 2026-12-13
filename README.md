@@ -72,6 +72,16 @@ Check `netIncomeOptions` for a filing and both period dates. Reuse that document
 
 ## Find a filing from a ticker
 
+The free lookup also recognizes three US listing symbols. Use the full exchange prefix. The symbol identifies the Japanese company. Figures are yen amounts or changes based on those amounts. Check the Tokyo code, period and scope before requesting a quote. Currency conversion and earnings per depositary share are outside coverage.
+
+| Check coverage | Issuer | Tokyo code | Issuer reference |
+| --- | --- | --- | --- |
+| [NYSE:TM](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/japan-ir-evidence/status?code=NYSE%3ATM) | Toyota Motor | 7203 | [IR FAQ](https://global.toyota/en/faq/ir/) |
+| [NYSE:HMC](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/japan-ir-evidence/status?code=NYSE%3AHMC) | Honda Motor | 7267 | [IR FAQ](https://global.honda/en/investors/faq.html) |
+| [NYSE:SONY](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/japan-ir-evidence/status?code=NYSE%3ASONY) | Sony Group | 6758 | [Stock FAQ](https://www.sony.com/en/SonyInfo/IR/faq/stock_general.html) and [Form 20-F cover](https://www.sony.com/en/SonyInfo/IR/library/FY2025_20F_PDF.pdf) |
+
+Use `{"product":"japan-ir-evidence","code":"NYSE:TM","question":"What was consolidated revenue in yen?"}` with `japan_finance_status`. Use the Tokyo code on the returned URL for direct x402 requests. The free server handles no wallet keys or signatures.
+
 [Look up Kioxia's revenue coverage by ticker](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/japan-ir-evidence/status?code=285A.T&question=How+did+consolidated+revenue+change+year+over+year%3F) or use the read-only `japan_finance_status` tool.
 
 ```json
@@ -91,7 +101,7 @@ Use the [read-only MCP endpoint](https://x402-boj-macro-snapshot.vercel.app/mcp)
 Install the read-only extension from this repository. Review the permissions when prompted.
 
 ```sh
-gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.22.0
+gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.23.0
 gemini mcp list
 ```
 
@@ -162,7 +172,7 @@ For a coverage and price summary with no checkout actions, use the free [researc
 
 ### Optional local client for operators
 
-Use Node.js 22 or newer. Review the source and dependencies of [v1.22.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.22.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.22.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
+Use Node.js 22 or newer. Review the source and dependencies of [v1.23.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.23.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.23.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
 
 Install only the verified local archive. The examples use a local executable and require no credentials for a free check.
 
