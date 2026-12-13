@@ -1,6 +1,6 @@
 {
   "name": "japan-financial-watch",
-  "version": "1.21.0",
+  "version": "1.22.0",
   "description": "Japan financial data for AI agents. Compare EDINET filings, check earnings PDFs and monitor bonds, FX and economic releases with MCP and x402.",
   "license": "UNLICENSED",
   "type": "module",

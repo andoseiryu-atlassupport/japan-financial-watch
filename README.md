@@ -91,7 +91,7 @@ Use the [read-only MCP endpoint](https://x402-boj-macro-snapshot.vercel.app/mcp)
 Install the read-only extension from this repository. Review the permissions when prompted.
 
 ```sh
-gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.21.0
+gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.22.0
 gemini mcp list
 ```
 
@@ -162,7 +162,7 @@ For a coverage and price summary with no checkout actions, use the free [researc
 
 ### Optional local client for operators
 
-Use Node.js 22 or newer. Review the source and dependencies of [v1.21.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.21.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.21.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
+Use Node.js 22 or newer. Review the source and dependencies of [v1.22.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.22.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.22.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
 
 Install only the verified local archive. The examples use a local executable and require no credentials for a free check.
 
@@ -208,10 +208,19 @@ Review the resolved codes, document IDs, common reporting period, metrics, total
 An installed client can check the same terms without opening a wallet.
 
 ```sh
-./node_modules/.bin/japan-finance-buy --product disclosure-diff --codes 7203,7267,6902,7259,5334 --kind interim --wallet-quote --max-spend-usdc 1.00
+./node_modules/.bin/japan-finance-buy --product disclosure-diff --codes 8001,8002,8031,8053,8058 --kind interim --wallet-quote --max-spend-usdc 1.00 > combined.json
+./node_modules/.bin/japan-finance-buy --quote-file combined.json
 ```
 
-A saved combined quote can be rechecked with `--quote-file`. It cannot be signed with `--buy`. For an approved purchase, use exactly one of the [wallet options](#quotes-for-agents-with-a-wallet). Check per-payment and daily limits first. Exclude any previously purchased filings before requesting this quote. If payment status is unclear, check the original transaction and keep the original authorization.
+Both commands are free. The example checks Japan’s five trading houses. You can also save the full `structuredContent` of a combined `japan_finance_quote` as `combined.json`. Review the exact filing IDs, reporting dates, comparison coverage, recipient and total. Check earlier purchases and both per-transaction and daily spending limits. Choose one payment route, either a [compatible wallet](#quotes-for-agents-with-a-wallet) or the local buyer.
+
+For the local buyer, obtain explicit approval for this combined release and its full amount. Supply `X402_BUYER_PRIVATE_KEY` only through a local secret store. Replace `APPROVED_COMBINED_ID` with the approved combined `releaseId`. Never mix this command with `--wallet-quote`, `--release-id` or `--plan-id`.
+
+```sh
+./node_modules/.bin/japan-finance-buy --quote-file combined.json --buy --combined-release-id APPROVED_COMBINED_ID --max-spend-usdc 1.00
+```
+
+This authorizes one 1.00 USDC charge for all five reports. Read `report.data.entries` and the included comparisons. Keep the original quote, wallet and private state directory. If delivery is uncertain, check the transaction and add `--resume` to reuse the same saved signature. Never create a new authorization to recover a delivery. The local buyer blocks overlapping purchases in the same directory. It cannot see purchases made elsewhere. No credit is applied for earlier purchases.
 
 ### Check a plan for individual payments
 

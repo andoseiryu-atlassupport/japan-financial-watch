@@ -37,11 +37,12 @@ const help = [
   "japan-finance-buy --product disclosure-diff --codes 7203,7267,6902 --kind interim",
   "japan-finance-buy --quote-file quote.json",
   "japan-finance-buy --product disclosure-diff --codes 7203,7267 --kind interim --wallet-quote",
-  "--wallet-quote verifies a single charge for a separate wallet. It never signs and cannot be used with --buy.",
+  "--wallet-quote is a free estimate for one combined charge. It never signs and cannot be used with --buy.",
   "The default is a free unsigned quote. Questions appear in URLs. Use public information only.",
   "To pay, set X402_BUYER_PRIVATE_KEY locally and append --buy --release-id ID --max-spend-usdc AMOUNT.",
   "For a multi-filing EDINET plan use --quote-file FILE --buy --plan-id ID --max-spend-usdc TOTAL only after approval.",
-  "The local buyer settles EDINET reports separately. --resume recovers pending signatures only. Re-run the approved plan to finish unsent items.",
+  "For ONE payment covering a saved combined quote, approve --quote-file FILE --buy --combined-release-id ID --max-spend-usdc TOTAL.",
+  "Do not authorize both routes. --plan-id settles each filing separately. --resume never signs a new authorization.",
   "For an interrupted purchase repeat the same arguments with --resume, wallet and state directory.",
   "Preserve X402_BUYER_STATE_DIR (default ~/.x402-japan-finance) to avoid duplicate payments.",
 ].join("\n");
@@ -149,8 +150,8 @@ async function importQuote(path) {
   }
 }
 
-// This path only verifies a single grouped quote for a separate wallet.
-// Never convert it to a sequence of local debits or open signing state.
+// Only verify a combined challenge here. Payment needs a separate,
+// explicitly approved quote file and must never become a series of debits.
 async function combinedWalletQuote(args, expected, releaseId, budget, request) {
   const { product, codes, kind } = expected ?? { ...args, codes: args.codes?.split(",") };
   requireThat(product === filing && Array.isArray(codes) && codes.length >= 2 && codes.length <= 10
@@ -161,11 +162,11 @@ async function combinedWalletQuote(args, expected, releaseId, budget, request) {
     "Use --wallet-quote with disclosure-diff, 2–10 --codes and --kind interim or annual.");
   const amount = BigInt(codes.length) * 200000n;
   requireThat(budget === undefined || amount <= budget, "Combined price exceeds --max-spend-usdc.");
-  const { quote } = await liveQuote({ product, codes, kind }, releaseId ?? expected?.releaseId, request);
+  const { quote, challenge } = await liveQuote({ product, codes, kind }, releaseId ?? expected?.releaseId, request);
   requireThat(quote.mode === "combined" && quote.atomicAmount === String(amount) && quote.payments === 1
     && quote.unsigned && quote.paymentMade === false && quote.requiresBuyerApproval
     && (!expected || isDeepStrictEqual(quote, expected)), "Combined quote changed. Verify a fresh selection.");
-  return quote;
+  return { quote, challenge };
 }
 
 async function liveQuote(query, releaseId, fetchQuote) {
@@ -256,7 +257,13 @@ async function purchaseState(dir, id, privateKey) {
       throw error;
     }
   }
-  return { read, reserve: write, complete: value => write(() => value, true) };
+  // Roll back only this invocation's marker if preparation fails before
+  // dispatch. Never remove a pending signature or a completed receipt.
+  async function releaseMarker(reservation) {
+    const value = await read();
+    if (value?.reservation === reservation && value.coveredBy && !value.header && !value.result) await unlink(path);
+  }
+  return { read, reserve: write, complete: value => write(() => value, true), releaseMarker };
 }
 
 async function signAndDeliver(request, quote, challenge, wallet, state) {
@@ -270,9 +277,83 @@ async function signAndDeliver(request, quote, challenge, wallet, state) {
   return deliver(request, quote, header, wallet, state);
 }
 
+function requireNoCombinedPurchase(saved) {
+  requireThat(!saved?.coveredBy,
+    "A combined checkout already reserved this filing. Use the original combined quote and wallet to recover it.");
+}
+
+// The member hashes bind the original filings, but not the derived ranking.
+// Check each row against its source metrics, including ties and signed changes.
+function validComparison(result, key, entries) {
+  const net = key === "netIncomeComparison";
+  const scaled = (a, b) => {
+    if (b <= 0n) return NaN;
+    const units = ((a < 0n ? -a : a) * 1000000n + b / 2n) / b;
+    return Number(a < 0n ? -units : units);
+  };
+  let previous, rank = 0;
+  return result.rows.every((row, i) => {
+    const index = entries.findIndex(x => x.report.data.code === row.code);
+    const data = entries[index].report.data;
+    if (row.issuer !== data.issuer || data.accountingScope !== "consolidated"
+      || data.previousFiling.periodStart !== result.previousPeriodStart
+      || data.previousFiling.periodEnd !== result.previousPeriodEnd) return false;
+    const root = "/data/entries/" + index + "/report/data/metrics/";
+    const find = metric => data.metrics.findIndex(m => m.metric === metric);
+    let change;
+    if (net) {
+      const p = find("profitAttributableToOwners");
+      const { current, previous, changePercent } = data.metrics[p];
+      change = BigInt(current.jpy) - BigInt(previous.jpy);
+      if (result.metric !== "profitAttributableToOwners" || row.metricRef !== root + p
+        || row.currentJpy !== current.jpy || row.previousJpy !== previous.jpy
+        || row.changeJpy !== String(change) || row.changePercent !== (BigInt(previous.jpy) > 0n ? changePercent : null)) return false;
+    } else {
+      const s = find("revenue"), p = find("operatingProfit");
+      const sales = data.metrics[s], profit = data.metrics[p];
+      const a = BigInt(profit.current.jpy), b = BigInt(sales.current.jpy);
+      const c = BigInt(profit.previous.jpy), d = BigInt(sales.previous.jpy);
+      change = scaled(a * d - b * c, b * d);
+      if (row.revenueRef !== root + s || row.operatingProfitRef !== root + p
+        || row.currentPercent !== scaled(a, b) / 10000 || row.previousPercent !== scaled(c, d) / 10000
+        || row.changeBps !== change / 100) return false;
+    }
+    if (i && previous < change) return false;
+    if (previous !== change) rank = i + 1;
+    previous = change;
+    return row.rank === rank;
+  });
+}
+
+function matchesCombined(quote, data, sources) {
+  if (data?.mode !== "combined" || data.releaseId !== quote.releaseId || data.quantity !== quote.quantity
+    || !Array.isArray(data.entries) || data.entries.length !== quote.filings.length) return false;
+  const complete = data.entries.every(({ report, releaseId }, i) => {
+    const row = quote.filings[i], { product, data, sources } = report;
+    if (product !== filing || row.releaseId !== releaseId || data.code !== row.code
+      || data.kind !== quote.kind || data.comparison !== "year_over_year" || data.currentFiling.docId !== row.docId
+      || data.currentFiling.periodStart !== quote.periodStart || data.currentFiling.periodEnd !== quote.periodEnd
+      || !Array.isArray(sources) || !sources.length
+      || !quote.commonMetrics.every(key => data.metrics.some(value => value.metric === key))) return false;
+    return createHash("sha256").update(JSON.stringify({ product, data, sources })).digest("hex").slice(0, 32) === releaseId;
+  });
+  if (!complete || !isDeepStrictEqual(data.entries.flatMap(x => x.report.sources), sources)) return false;
+  for (const key of ["operatingMarginComparison", "netIncomeComparison"]) {
+    const expected = quote[key], result = data[key];
+    if (!expected && !result) continue;
+    if (!expected || result?.scope !== "consolidated" || result.previousPeriodStart !== expected.previousPeriodStart
+      || result.previousPeriodEnd !== expected.previousPeriodEnd || (expected.order && expected.order !== result.order)
+      || result.periodStart !== quote.periodStart || result.periodEnd !== quote.periodEnd
+      || !Array.isArray(result.rows) || !isDeepStrictEqual(result.rows.map(row => row.code).sort(), quote.codes)
+      || !validComparison(result, key, data.entries)) return false;
+  }
+  return true;
+}
+
 function matchesRelease(quote, { product, data, sources }) {
   const params = new URL(quote.purchaseUrl).searchParams;
   if (product !== quote.product || !Array.isArray(sources) || !sources.length) return false;
+  if (product === filing && quote.mode === "combined") return matchesCombined(quote, data, sources);
   if (product === ir) {
     if (data.code !== params.get("code") || data.releaseId !== quote.releaseId) return false;
     const docId = params.get("docId");
@@ -336,6 +417,67 @@ async function deliver(request, quote, header, wallet, state) {
   }
 }
 
+// A combined approval is bound to one saved quote, one release, and one
+// authorization. Reserve the individual release IDs in the same namespace
+// used by single orders and per-filing plans before signing anything.
+async function runCombined({ quote, budget, request, resume, env }) {
+  const { releaseId, codes, filings } = quote;
+  requireThat(quote.requiresBuyerApproval === true && quote.payments === 1
+    && Array.isArray(codes) && codes.length >= 2 && codes.length <= 10 && quote.quantity === codes.length
+    && Array.isArray(filings) && filings.length === codes.length
+    && filings.every((row, i) => row?.code === codes[i] && typeof codes[i] === "string"
+      && tokyoIssuer(codes[i]) === codes[i] && (i === 0 || codes[i - 1] < codes[i])
+      && typeof row.releaseId === "string" && /^[a-f0-9]{32}$/.test(row.releaseId))
+    && new Set(filings.map(row => row.releaseId)).size === codes.length
+    && quote.atomicAmount === String(codes.length * 200000) && atomic(quote.releasePrice?.amount) === BigInt(quote.atomicAmount),
+  "Invalid combined quote. Review a fresh --wallet-quote before approving a single payment.");
+  requireThat(BigInt(quote.atomicAmount) <= budget, "Combined price exceeds --max-spend-usdc.");
+  const privateKey = env.X402_BUYER_PRIVATE_KEY;
+  requireThat(/^0x[0-9a-f]{64}$/i.test(privateKey ?? ""), "Set X402_BUYER_PRIVATE_KEY locally for the authorized buyer.");
+  const dir = env.X402_BUYER_STATE_DIR || join(homedir(), ".x402-japan-finance");
+  const state = await purchaseState(dir, filing + "-combined-" + releaseId, privateKey);
+  const saved = await state.read();
+  if (saved) {
+    requireThat(isDeepStrictEqual(saved.quote, quote), "Use the original approved combined quote file.");
+    if (saved.result) return { action: "already_purchased", ...saved.result };
+    requireThat(resume, "Combined payment pending. Repeat with --resume to reuse the same signature.");
+  } else requireThat(!resume, "No saved combined authorization for --resume. Check the original state directory.");
+
+  const members = [];
+  for (const row of filings) {
+    const child = await purchaseState(dir, filing + "-" + row.releaseId, privateKey);
+    const other = await child.read();
+    requireThat(saved ? other?.coveredBy === releaseId : !other,
+      "A filing is already reserved or purchased, or its state is missing. Check prior orders before choosing a new set.");
+    members.push(child);
+  }
+  const wallet = privateKeyToAccount(privateKey);
+  if (saved) return deliver(request, saved.quote, saved.header, wallet, state);
+  const current = await combinedWalletQuote({}, quote, releaseId, budget, request);
+  const groupState = {
+    complete: state.complete,
+    async reserve(create) {
+      const reservation = randomUUID();
+      const held = [];
+      try {
+        return await state.reserve(async () => {
+          for (const child of members) {
+            await child.reserve(() => ({ coveredBy: releaseId, reservation }));
+            held.push(child);
+          }
+          return create();
+        });
+      } catch (error) {
+        // This callback exits before the signed request can be sent. Once
+        // saved, retain every marker even on timeout or a rejected delivery.
+        await Promise.all(held.map(child => child.releaseMarker(reservation)));
+        throw error;
+      }
+    },
+  };
+  return signAndDeliver(request, current.quote, current.challenge, wallet, groupState);
+}
+
 async function currentPlan(selection, request) {
   const call = createSession((url, options) => request(url, { ...options,
     headers: { ...options.headers, "X-Japan-Finance-Client": "buyer-cli" } }), { stateless: true });
@@ -381,6 +523,7 @@ async function runWatchlist({ selection, plan, buy, resume, planId, budget, requ
   for (const quote of plan.entries) {
     const state = await purchaseState(dir, filing + "-" + quote.releaseId, privateKey);
     const saved = await state.read();
+    requireNoCombinedPurchase(saved);
     if (saved?.result) {
       requireThat(matchesRelease(quote, saved.result.report), "Saved filing does not match the approved release.");
     } else if (saved) {
@@ -430,7 +573,7 @@ export async function runJapanFinanceBuy(argv, { request = fetch, env = process.
   let parsed;
   try {
     const strings = ["product", "series", "code", "period", "question", "quote-file", "release-id", "max-spend-usdc",
-      "codes", "kind", "plan-id", "doc-id"];
+      "codes", "kind", "plan-id", "combined-release-id", "doc-id"];
     parsed = parseArgs({ args: argv, tokens: true, options: {
       ...Object.fromEntries(strings.map(name => [name, { type: "string" }])),
       "wallet-quote": { type: "boolean" }, buy: { type: "boolean" }, resume: { type: "boolean" }, help: { type: "boolean", short: "h" },
@@ -442,16 +585,22 @@ export async function runJapanFinanceBuy(argv, { request = fetch, env = process.
   requireThat(tokens.length === Object.keys(values).length, "Do not repeat options.");
   if (values.help) return help;
   const { buy, resume, "quote-file": file, "release-id": releaseId, "plan-id": planId, "max-spend-usdc": cap,
-    "doc-id": docId, "wallet-quote": walletQuote, ...args } = values;
+    "doc-id": docId, "wallet-quote": walletQuote, "combined-release-id": combinedId, ...args } = values;
   if (docId !== undefined) args.docId = docId;
   requireThat(file === undefined || (file && !Object.keys(args).length), "Use either --quote-file or product arguments.");
   requireThat(!resume || buy, "--resume requires --buy.");
   const budget = cap === undefined ? undefined : atomic(cap);
   const imported = file ? await importQuote(file) : null;
+  if (combinedId !== undefined) {
+    requireThat(buy && !walletQuote && releaseId === undefined && planId === undefined && budget !== undefined
+      && imported?.walletQuote?.releaseId === combinedId,
+    "Use --buy, a saved combined --quote-file, its exact --combined-release-id and --max-spend-usdc. Do not mix payment modes.");
+    return runCombined({ quote: imported.walletQuote, budget, request, resume, env });
+  }
   if (walletQuote || imported?.walletQuote) {
     requireThat(!buy && !resume && planId === undefined && (!file || imported?.walletQuote),
       "A combined wallet quote cannot sign, resume or approve a plan. Use one approved wallet route only.");
-    return combinedWalletQuote(args, imported?.walletQuote, releaseId, budget, request);
+    return (await combinedWalletQuote(args, imported?.walletQuote, releaseId, budget, request)).quote;
   }
   if ((args.product === filing && args.code === undefined) || imported?.plan) {
     requireThat(releaseId === undefined && Object.keys(args).every(key => ["product", "codes", "kind"].includes(key)),
@@ -490,6 +639,7 @@ export async function runJapanFinanceBuy(argv, { request = fetch, env = process.
     query.product + "-" + releaseId, privateKey);
   const saved = await state.read();
   if (saved) {
+    requireNoCombinedPurchase(saved);
     if (query.product === filing && !saved.quote.unsigned) {
       // The same release may already have been acquired as part of a watchlist.
       requireThat(saved.result && saved.result.releaseId === releaseId && saved.quote.code === query.code
