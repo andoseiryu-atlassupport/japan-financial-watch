@@ -35,6 +35,8 @@ Flag unavailable codes, corrections and different reporting periods. Check commo
 
 ## Check an earnings question or release
 
+For a company name alone, call `japan_finance_status` with `{"summaryOnly":true,"product":"japan-ir-evidence","code":"Toyota"}`, replacing Toyota with the requested company. When the state is `choose_metric`, report the available metrics, cumulative period dates and pages. A six-month total does not describe a single quarter. If a period and metric are requested, repeat the free check with that period, one question and the exact docId if present.
+
 Use `japan_finance_status` to check a Japanese earnings PDF. The code field accepts a ticker or a covered name such as Honda, ソニー or キオクシア. Confirm the resolved ticker and reporting period. For an EDINET figure include the exact code and docId from a filing above. For an issuer earnings announcement omit docId.
 
 ```json

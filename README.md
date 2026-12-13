@@ -32,6 +32,10 @@ Check `docId`, `periodEnd`, `availableFacts` and `releasePrice`. Use the same ar
 
 ## Look up a company by name
 
+[日本株の決算資料を会社名で検索 / See Toyota's covered periods and pages](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/japan-ir-evidence/status?code=Toyota)
+
+On the read-only MCP endpoint call `japan_finance_status` with `{"summaryOnly":true,"product":"japan-ir-evidence","code":"Toyota"}`. This free lookup returns `choose_metric` and a list of cumulative reporting periods, metrics and PDF page numbers. Pick a period and ask about one metric. Preserve `docId` if present. A September cumulative result for a March year-end company covers April through September. Check the date range before using it as a quarterly result.
+
 [本田技研工業の連結営業利益を調べる / Check Honda's annual operating result](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/japan-ir-evidence/status?code=Honda&period=2026-03&question=How+did+consolidated+operating+income+change+year+over+year%3F&via=guide)
 
 Use the company name in `code` on the free earnings status endpoint or in `japan_finance_status`. Review the resolved security code, fiscal period, statement scope and PDF page before requesting an unsigned quote.
@@ -65,7 +69,7 @@ Use the [read-only MCP endpoint](https://x402-boj-macro-snapshot.vercel.app/mcp)
 Install the read-only extension from this repository. Review the permissions when prompted.
 
 ```sh
-gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.11.0
+gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.12.0
 gemini mcp list
 ```
 
@@ -118,7 +122,7 @@ For a coverage and price summary with no checkout actions, use the free [researc
 
 ### Optional local client for operators
 
-Use Node.js 22 or newer. Review the source and dependencies of [v1.11.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.11.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.11.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
+Use Node.js 22 or newer. Review the source and dependencies of [v1.12.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.12.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.12.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
 
 Install only the verified local archive. The examples use a local executable and require no credentials for a free check.
 

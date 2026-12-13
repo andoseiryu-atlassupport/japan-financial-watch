@@ -114,7 +114,7 @@ const fields = {
   period: { type: "string", pattern: filingPeriod.source, description: "Earnings period end YYYY-MM. Defaults to latest in the covered sources. Issuer PDFs require a calendar quarter end." },
   docId: { type: "string", pattern: "^S[A-Z0-9]{7}$", description: "For japan-ir-evidence only. Use the code and docId from an EDINET screen or watchlist to ask about one reported revenue or operating income figure." },
   question: { type: "string", minLength: 1, maxLength: 280, description:
-    "For earnings PDFs, ask about revenue, operating income, capex or a YoY change in Japanese or English. Questions are public URL parameters." },
+    "For earnings status, supply only code to list covered periods and metrics. For a specific release or quote, ask about revenue, operating income, capex or a YoY change in Japanese or English. Questions are public URL parameters." },
   series: { type: "string", enum: series, description: "Economic release only. Defaults to cpi-core-yoy." },
 };
 
@@ -129,7 +129,7 @@ function tool(action, description, products, additional = {}) {
 
 const tools = [
   tool("sample", "Show a free historical example of the response and citations for a supported product. Use this to inspect JSON fields before choosing a report. For Japan earnings PDFs, GDP and CPI, nextSteps links to current coverage.", reports),
-  tool("status", "Check current coverage for Japan earnings PDFs (日本株の決算資料), sales or operating income YoY, EDINET filings, corporate guidance revisions, JGB yields, bond auctions, FX reserves, GDP, CPI or labour statistics. Returns release ID, price and available evidence for free. Use watchlist for several EDINET issuers.", [...reports, filing], fields),
+  tool("status", "Check current coverage for Japan earnings PDFs (日本株の決算資料), sales or operating income YoY, EDINET filings, corporate guidance revisions, JGB yields, bond auctions, FX reserves, GDP, CPI or labour statistics. For japan-ir-evidence, use code alone to list covered periods and metrics. Add a question for the free release ID, price and evidence check. Use watchlist for several EDINET issuers.", [...reports, filing], fields),
   tool("quote", "Get unsigned x402 terms and a spending cap for a separate wallet. Also checks Japan bank holidays, domestic JPY T+N dates and month-end calendars. Supply the expected releaseId from status or a filing plan to reject data changes. Read only. Payment requires buyer approval.", [...reports, filing, ...calendars], {
     ...fields,
     date: { type: "string", pattern: datePattern.source, description: "Bank calendars only. Defaults to today in Tokyo." },
@@ -228,6 +228,9 @@ export function queryFor(action, args) {
     } else if (filingOnlyCodes.includes(code)) {
       validate("Use latest or the EDINET reporting month.", filingPeriod.test(period));
     } else validate("Earnings PDFs require a supported code and quarter end", codes.includes(code) && periodPattern.test(period));
+    if (action === "status" && question === undefined && docId === undefined && args.period === undefined) {
+      return new URLSearchParams({ code });
+    }
     const normalized = question?.normalize("NFKC").trim();
     validate("Supply one brief public earnings question", normalized && normalized.length <= 280 && question.length <= 280
       && !/[\x00-\x1f\x7f]/.test(question) && normalized.isWellFormed());
@@ -389,6 +392,33 @@ async function filingScreen(args, get) {
       : "Review exclusions and the matched companies. Save only the plan field as JSON for a free recheck. Approval is required before payment." };
 }
 
+function reportDay(value) {
+  return typeof value === "string" && datePattern.test(value)
+    && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
+}
+
+// Only locally typed fields may leave this free, pre-selection step. In
+// particular a server-provided URL, question or payment request is not a plan.
+function earningsChoices(code, data) {
+  check(data.code === code && data.state === "choose_metric" && data.paymentMade === false
+    && data.coverage === "pilot_catalog" && !data.releaseId && !data.purchaseUrl
+    && Array.isArray(data.options) && data.options.length > 0 && data.options.length <= 12);
+  const fromFiling = filingOnlyCodes.includes(code);
+  const options = data.options.map(({ period, periodStart, periodEnd, metric, publishedOn, page, prepare }) => {
+    const query = prepare?.query;
+    check(prepare?.product === ir && query?.code === code && query.period === period
+      && reportDay(periodEnd) && period === periodEnd.slice(0, 7)
+      && (periodStart === undefined || (reportDay(periodStart) && periodStart <= periodEnd))
+      && reportDay(publishedOn) && publishedOn >= periodEnd
+      && ["operating_income", "revenue"].includes(metric) && Number.isSafeInteger(page) && page > 0);
+    const { docId } = query;
+    check(fromFiling ? typeof docId === "string" && /^S[A-Z0-9]{7}$/.test(docId) : docId === undefined);
+    return { period, periodStart, periodEnd, metric, publishedOn, page, ...(fromFiling && { docId }) };
+  });
+  return { product: ir, code, state: "choose_metric", coverage: "pilot_catalog", paymentMade: false,
+    releasePrice: { amount: data.releasePrice.amount, currency: "USDC", network }, options };
+}
+
 async function lookup(action, args, request) {
   const signal = AbortSignal.timeout(30_000);
   const get = async (url, status) => {
@@ -433,6 +463,9 @@ async function lookup(action, args, request) {
     const data = await (await get(result.statusUrl, 200)).json();
     check(data.product === args.product);
     atomic(data.releasePrice);
+    if (action === "status" && args.product === ir && args.question === undefined) {
+      return earningsChoices(args.code, data);
+    }
     for (const field of ["state", "asOf", "releasePrice", "releaseId", "checkAgainAfterSeconds", "maxAbsoluteYieldMoveBp",
       "upcomingCount", "scheduleId", "referenceMonth", "currentPeriod", "previousPeriod", "currentEdition", "series", "code", "period", "availableFacts",
       "kind", "issuer", "docId", "comparison", "periodStart", "periodEnd", "availableMetrics", "requestedCodes", "minimumMatches", "matches", "issuers"]) {
@@ -549,14 +582,19 @@ function summaryFor(action, args, data) {
   const context = { product, code, series, date, days, docId, codes, kind };
   if (action === "sample") return { ...summary, product, exampleOnly: true, historical: data.historical,
     releasePrice: { amount: data.releasePrice.amount, currency: "USDC", network } };
+  if (action === "status" && product === ir && args.question === undefined) return { ...summary, ...data };
   const available = Boolean(data.purchaseUrl);
   const release = data.releaseId && releasePattern.test(data.releaseId) ? { releaseId: data.releaseId } : {};
   if (action === "status" && !available) return { ...summary, ...context, available };
   const price = { amount: data.releasePrice.amount, currency: "USDC", network };
   const result = { ...summary, ...context, ...release, available, releasePrice: price };
+  if (product === ir) {
+    check(data.code === code && reportDay(data.periodEnd) && data.period === data.periodEnd.slice(0, 7)
+      && (!args.period || args.period === "latest" || data.period === args.period));
+    Object.assign(result, { period: data.period, periodEnd: data.periodEnd });
+  }
   if (product === ir && data.source === "EDINET") {
-    Object.assign(result, { source: "EDINET", coverage: "pilot_catalog", docId: data.docId,
-      period: data.period, periodEnd: data.periodEnd });
+    Object.assign(result, { source: "EDINET", coverage: "pilot_catalog", docId: data.docId });
   }
   if (action === "quote") {
     Object.assign(result, { unsigned: true, atomicAmount: data.atomicAmount, asset: usdc, payTo: seller });
@@ -573,7 +611,7 @@ const failure = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, mes
 export const modernVersion = "2026-07-28";
 export const httpVersions = [modernVersion, ...versions.slice(0, 3)];
 export const versionField = "io.modelcontextprotocol/protocolVersion";
-const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.11.0" };
+const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.12.0" };
 const readInstructions = "Read-only Japan financial data previews and unsigned quotes. Never provide credentials or payment signatures.";
 
 export function withDiscovery(handler, serverInfo, instructions, { http = true, checkout = false } = {}) {
