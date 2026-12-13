@@ -120,10 +120,60 @@ const fields = {
   series: { type: "string", enum: series, description: "Economic release only. Defaults to cpi-core-yoy." },
 };
 
+// Ready-to-call examples use the same allowlist as queryFor / filingQuote.
+// Calendar dates stay relative to today in Tokyo.
+const quoteExamples = [
+  { product: "jgb-curve-change" },
+  { product: "jgb-auction-calendar" },
+  { product: "japan-fx-reserves" },
+  { product: "japan-bond-market-brief" },
+  { product: ir, code: "7203", period: "2026-09", question: "What was consolidated revenue?" },
+  { product: stats, series: "cpi-core-yoy" },
+  { product: guidance, code: "7203" },
+  { product: batch },
+  { product: filing, code: "7203", kind: "interim" },
+  { product: filing, codes: ["7203", "7267"], kind: "interim" },
+  { product: "bank-business-day" },
+  { product: settlement, days: 2 },
+  { product: "bank-month-end" },
+];
+
+function quoteOutput(products) {
+  return {
+    type: "object",
+    required: ["product", "releasePrice", "unsigned", "paymentMade", "atomicAmount", "asset", "payTo"],
+    properties: {
+      product: { type: "string", enum: products },
+      releasePrice: { type: "object", required: ["amount", "currency", "network"],
+        properties: {
+          amount: { type: "string", pattern: "^(0|[1-9][0-9]{0,8})(\\.[0-9]{1,6})?$", description: "Total USDC for the whole request." },
+          currency: { type: "string", const: "USDC" }, network: { type: "string", const: network },
+        } },
+      atomicAmount: { type: "string", pattern: "^[1-9][0-9]*$", description: "Same total in millionths of one USDC." },
+      unsigned: { type: "boolean", const: true }, paymentMade: { type: "boolean", const: false },
+      asset: { type: "string", const: usdc }, payTo: { type: "string", const: seller },
+      releaseId: { type: "string", pattern: releasePattern.source, description: "Report version. Absent for bank calendars." },
+      summaryOnly: { type: "boolean", const: true },
+      purchaseUrl: { type: "string", description: "Exact GET resource for a separate wallet, omitted in summary mode." },
+      walletOptions: { type: "object", required: ["requiresBuyerApproval", "chooseOne"],
+        properties: { requiresBuyerApproval: { type: "boolean", const: true }, chooseOne: { type: "boolean", const: true } } },
+      operatingMarginComparison: { type: "object", description: "Only on eligible combined EDINET quotes. No extra fee.",
+        required: ["included", "additionalUSDC", "previousPeriodStart", "previousPeriodEnd"],
+        properties: { included: { type: "boolean", const: true }, additionalUSDC: { type: "string", const: "0" },
+          previousPeriodStart: { type: "string", pattern: datePattern.source }, previousPeriodEnd: { type: "string", pattern: datePattern.source } } },
+    },
+  };
+}
+
 function tool(action, description, products, additional = {}) {
   return {
     name: "japan_finance_" + action, description,
-    inputSchema: { type: "object", properties: { product: { type: "string", enum: products }, ...additional },
+    ...(action === "quote" && { outputSchema: quoteOutput(products) }),
+    inputSchema: { type: "object",
+      ...(action === "quote" && { examples: quoteExamples }),
+      properties: { product: { type: "string", enum: products, description: action === "quote"
+        ? "Select one data request. Use disclosure-diff for EDINET, japan-ir-evidence for one cited answer, japan-stat-release-diff for a release change. See examples for all products."
+        : "Select one Japanese data product." }, ...additional },
       required: ["product"], additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   };
@@ -132,7 +182,7 @@ function tool(action, description, products, additional = {}) {
 const tools = [
   tool("sample", "Show a free historical example of the response and citations for a supported product. Use this to inspect JSON fields before choosing a report. For Japan earnings PDFs, GDP and CPI, nextSteps links to current coverage.", reports),
   tool("status", "Check current coverage for Japan earnings PDFs (日本株の決算資料), sales or operating income YoY, EDINET filings, corporate guidance revisions, JGB yields, bond auctions, FX reserves, GDP, CPI or labour statistics. For japan-ir-evidence, omit code to browse issuers or use code alone for cumulative and single-quarter options. Add a question for the free release ID, price and evidence check. Use watchlist for several EDINET issuers.", [...reports, filing], fields),
-  tool("quote", "Get unsigned x402 terms and a spending cap for a separate wallet. For one payment covering 2–10 EDINET filings use disclosure-diff, codes and kind. Also checks Japan bank holidays, domestic JPY T+N dates and month-end calendars. Supply the expected releaseId from status or a filing plan to reject data changes. Read only. Payment requires buyer approval.", [...reports, filing, ...calendars], {
+  tool("quote", "Get a free, unsigned Base USDC quote for one Japanese financial data request. No wallet, API key or payment. Check coverage with japan_finance_status or select EDINET filings with japan_finance_watchlist first. Use code plus one question for earnings PDFs, series for CPI or GDP, code for guidance, and codes plus kind for 2–10 filings in one payment. JGB and FX reports need only product. Bank dates default to today in Tokyo. Pin releaseId to reject changes. Only an approved wallet can pay the quoted total.", [...reports, filing, ...calendars], {
     ...fields,
     codes: { type: "array", items: issuerField, minItems: 2, maxItems: maxFilings, uniqueItems: true,
       description: "For disclosure-diff use 2–10 companies and an explicit kind for one payment. For the guidance batch use 4–10 supported numeric codes or omit for all." },
@@ -376,7 +426,20 @@ function combinedFiling(plan, order) {
     && releases.every((row, i) => order.releases[i]?.releaseId === row.releaseId && order.releases[i].code === row.code)
     && Array.isArray(order.commonMetrics) && order.commonMetrics.length === plan.commonMetrics.length
     && plan.commonMetrics.every(key => order.commonMetrics.includes(key)));
+  let operatingMarginComparison;
+  if (order.operatingMarginComparison !== undefined) {
+    const comparison = order.operatingMarginComparison;
+    const { previousPeriodStart, previousPeriodEnd } = comparison ?? {};
+    const prior = (date, current) => reportDay(date) && reportDay(current)
+      && Math.abs((Date.parse(current) - Date.parse(date)) / 86400000 - 365) <= 7;
+    check(comparison?.included === true && comparison.additionalUSDC === "0"
+      && plan.commonMetrics.includes("operatingProfit") && plan.commonMetrics.includes("revenue")
+      && prior(previousPeriodStart, periodStart) && prior(previousPeriodEnd, periodEnd)
+      && previousPeriodStart <= previousPeriodEnd);
+    operatingMarginComparison = { included: true, additionalUSDC: "0", previousPeriodStart, previousPeriodEnd };
+  }
   return { product: filing, mode: "combined", kind, codes, periodStart, periodEnd, releaseId,
+    ...(operatingMarginComparison && { operatingMarginComparison }),
     filings: plan.entries.map(({ code, docId, releaseId }) => ({ code, docId, releaseId })),
     commonMetrics: plan.commonMetrics, quantity: codes.length, payments: 1, requiresBuyerApproval: true,
     statusUrl, purchaseUrl, releasePrice: { currency: "USDC", network, amount: plan.totalUSDC } };
@@ -388,6 +451,7 @@ function combinedQuoteFor(plan, order) {
   const { product, codes, kind, releaseId } = combined;
   return { tool: "japan_finance_quote", arguments: { product, codes, kind, releaseId },
     totalUSDC: plan.totalUSDC, payments: 1, paymentMade: false,
+    ...(combined.operatingMarginComparison && { operatingMarginComparison: combined.operatingMarginComparison }),
     note: "Free check for a single payment covering the selected filings. Choose only one route. Already purchased filings are not credited." };
 }
 
@@ -649,7 +713,8 @@ async function walletQuote(args, result, get, combinedPlan) {
   }
   if (combinedPlan) {
     const confirmed = combinedFiling(combinedPlan, body);
-    check(confirmed?.releaseId === result.releaseId && body.purchaseMode === "pinned" && !body.priceTrial);
+    check(confirmed?.releaseId === result.releaseId && body.purchaseMode === "pinned" && !body.priceTrial
+      && JSON.stringify(confirmed.operatingMarginComparison) === JSON.stringify(result.operatingMarginComparison));
   }
   if (body.priceTrial) {
     const { endsAt, regularPriceUSDC } = body.priceTrial;
@@ -683,7 +748,7 @@ async function walletQuote(args, result, get, combinedPlan) {
     recovery: "On an uncertain result, check for settlement before retrying. Reuse only the identical signed request.",
   };
   return { ...result, walletOptions, releasePrice: { amount: body.price.amount, network, currency: "USDC" },
-    unsigned: true, method: "GET", x402Version: 2, scheme: "exact", atomicAmount: amount, asset: usdc, payTo: seller };
+    unsigned: true, paymentMade: false, method: "GET", x402Version: 2, scheme: "exact", atomicAmount: amount, asset: usdc, payTo: seller };
 }
 
 // The optional summary is for research agents with no checkout capability.
@@ -719,6 +784,7 @@ function summaryFor(action, args, data) {
   if (product === filing && data.mode === "combined") {
     const { codes, mode, filings, periodStart, periodEnd, commonMetrics, payments, quantity } = data;
     Object.assign(result, { codes, mode, filings, periodStart, periodEnd, commonMetrics, payments, quantity });
+    if (data.operatingMarginComparison) result.operatingMarginComparison = data.operatingMarginComparison;
   }
   if (product === ir) {
     check(data.code === code && reportDay(data.periodEnd) && data.period === data.periodEnd.slice(0, 7)
@@ -744,7 +810,7 @@ const failure = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, mes
 export const modernVersion = "2026-07-28";
 export const httpVersions = [modernVersion, ...versions.slice(0, 3)];
 export const versionField = "io.modelcontextprotocol/protocolVersion";
-const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.14.0" };
+const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.15.0" };
 const readInstructions = "Read-only Japan financial data previews and unsigned quotes. Never provide credentials or payment signatures.";
 
 export function withDiscovery(handler, serverInfo, instructions, { http = true, checkout = false } = {}) {

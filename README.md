@@ -75,7 +75,7 @@ Use the [read-only MCP endpoint](https://x402-boj-macro-snapshot.vercel.app/mcp)
 Install the read-only extension from this repository. Review the permissions when prompted.
 
 ```sh
-gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.14.0
+gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.15.0
 gemini mcp list
 ```
 
@@ -105,7 +105,7 @@ On the separate checkout server, `japan_finance_buy_earnings` accepts the ticker
 
 ## Quotes for agents with a wallet
 
-The read-only `japan_finance_quote` tool accepts these requests without a wallet or a key.
+The read-only `japan_finance_quote` tool returns the total USDC amount for a requested report or bank calendar lookup. No wallet or API key is needed. Run `tools/list` for working examples in `inputSchema.examples` and the result contract in `outputSchema`. A successful quote always has `unsigned: true` and `paymentMade: false`. The decimal `releasePrice.amount` and the integer string `atomicAmount` express the same total, with one USDC equal to 1,000,000 atomic units. Use `summaryOnly: true` to omit links and wallet options.
 
 | Task | Example arguments |
 | --- | --- |
@@ -114,7 +114,7 @@ The read-only `japan_finance_quote` tool accepts these requests without a wallet
 | Review Japanese corporate guidance revisions | `{"product":"japan-guidance-revision-batch"}` |
 | Verify a particular EDINET filing | `{"product":"disclosure-diff","code":"7203","kind":"interim"}` |
 
-For reports, add the `releaseId` from status or a watchlist entry. Check the issuer, scope, date, currency, network, destination and amount against the approved request. A guidance batch covers the verified matches shown in the quote. A filing quote covers one issuer.
+For reports, add the `releaseId` from status or a watchlist entry. Check the issuer, scope, date, currency, network, destination and amount against the approved request. A guidance batch covers the verified matches shown in the quote. A single filing quote covers one issuer. Use `codes` and `kind` to quote a group with a matching period. When `operatingMarginComparison.included` is true, the combined purchase also ranks the companies by the change in their operating margins since the prior year. See the [illustrative comparison](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/disclosure-sample) under `combinedExample`.
 
 After approval, use **one** wallet route. An x402 MCP client can pass `walletOptions.mcpX402.arguments` to `japan_finance_buy` on the separate checkout server above. An agent with [Coinbase Wallet MCP](https://docs.cdp.coinbase.com/ai-agents/coinbase-for-agents/wallet-mcp#pay-for-apis-with-x402) can inspect the same URL for free with `probe_x402_response` and `walletOptions.coinbaseWallet.probe.arguments`. If approved, use the live `initiate_x402_request` schema to enforce `maxPayment` at the stated USDC ceiling. Initiation may pay immediately. An agent already using [AgentCash](https://agentcash.dev/docs/tools/fetch) can pass `walletOptions.agentCash.arguments` to its `fetch` tool. That call can spend funds. Its `maxAmount` is the individual price in USD. Check the aggregate budget independently and save the receipt. If a request times out, check the original transaction before attempting recovery.
 
@@ -134,7 +134,7 @@ For a coverage and price summary with no checkout actions, use the free [researc
 
 ### Optional local client for operators
 
-Use Node.js 22 or newer. Review the source and dependencies of [v1.14.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.14.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.14.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
+Use Node.js 22 or newer. Review the source and dependencies of [v1.15.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.15.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.15.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
 
 Install only the verified local archive. The examples use a local executable and require no credentials for a free check.
 
