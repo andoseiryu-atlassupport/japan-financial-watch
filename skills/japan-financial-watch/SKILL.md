@@ -43,6 +43,8 @@ Use `japan_finance_status` to check a Japanese earnings PDF. The code field acce
 {"summaryOnly":true,"product":"japan-ir-evidence","code":"7203","period":"latest","question":"連結営業利益の前年同期比は？"}
 ```
 
+For parent net income (親会社帰属の純利益), use `netIncomeOptions` to check the period and EDINET document. Keep the same code, period and docId for the question. The metric `net_income` covers a cumulative amount attributable to owners of the parent. EPS, consensus and standalone quarters require separate evidence.
+
 Use the same tool with `{"summaryOnly":true,"product":"japan-stat-release-diff","series":"cpi-core-yoy"}` for Japanese core CPI, or `{"summaryOnly":true,"product":"jgb-curve-change"}` for Japanese government bond yields.
 
 ## Return an unsigned estimate

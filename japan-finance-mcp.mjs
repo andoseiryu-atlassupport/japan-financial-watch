@@ -23,7 +23,7 @@ const filingMetrics = ["revenue", "operatingProfit", "profitAttributableToOwners
 const maxFilings = 10;
 const reports = ["jgb-curve-change", "jgb-auction-calendar", "japan-fx-reserves", "japan-bond-market-brief", ir, stats, guidance, batch];
 const codes = ["6098", "6758", "6857", "6902", "7203", "7267", "7974", "8001", "8035", "9432"];
-// The ten issuer PDFs stay on their existing sources. For these other
+// Sales and operating income for ten issuers stay on issuer PDFs. For these other
 // companies only a filing in the EDINET pilot can answer a one-figure query.
 export const filingOnlyCodes = Object.freeze(["2371", "285A", "4194", "4568", "5334", "6146", "6532",
   "6535", "6622", "6701", "6702", "6778", "6861", "7259", "9022", "9602", "9715"]);
@@ -90,10 +90,31 @@ export const issuerField = Object.freeze({
   description: "One Tokyo ticker (7203, 7203.T, TSE:7203, 285A) or covered company name (Toyota, ソニー, Kioxia). Review the resolved code and period before approval.",
 });
 
-// Only a filing-only ticker may expand to a document. Never replace a file,
-// period or issuer supplied by the buyer. Rebuild the exact quote locally.
+// One unambiguous bottom-line metric, shared by the preflight and local
+// clients. This is not permission to replace a buyer-selected filing.
+export function asksForNetIncome(question) {
+  if (typeof question !== "string") return false;
+  const q = question.normalize("NFKC");
+  return /\bnet[- ](?:income|profits?|earnings|loss(?:es)?)\b|\b(?:profit|income|loss) attributable to (?:the )?(?:(?:owners|shareholders|equity holders) of (?:the )?parent|parent (?:shareholders|owners))\b/i.test(q)
+    || /純(?:利益|損失|損益)|(?:親会社株主|親会社の所有者|当社(?:株主)?)に帰属する(?:中間|当期|四半期)?(?:利益|損失|損益)/.test(q);
+}
+
+// Filing-only issuers and explicit net income questions use EDINET. Never
+// replace a file, period or issuer supplied by the buyer.
 export function pinFilingQuery(query, data) {
-  if (query.product !== ir || query.docId !== undefined || !filingOnlyCodes.includes(query.code)) return query;
+  if (query.product !== ir) return query;
+  if (asksForNetIncome(query.question)) {
+    const fact = data.availableFacts?.[0];
+    check(data.source === "EDINET" && data.coverage === "pilot_catalog"
+      && Array.isArray(data.availableFacts) && data.availableFacts.length === 1
+      && fact?.metric === "net_income" && fact.scope === "連結 / Consolidated" && !fact.quarterBasis
+      && Number.isSafeInteger(fact.page) && fact.page > 0
+      && fact.documentUrl === "https://disclosure2dl.edinet-fsa.go.jp/searchdocument/pdf/" + data.docId + ".pdf"
+      && reportDay(data.periodStart) && reportDay(data.periodEnd) && data.periodStart < data.periodEnd
+      && filingKinds.includes(data.kind));
+  }
+  if (query.docId !== undefined) return query;
+  if (!filingOnlyCodes.includes(query.code) && !(codes.includes(query.code) && asksForNetIncome(query.question))) return query;
   check(data.source === "EDINET" && data.code === query.code
     && typeof data.docId === "string" && /^S[A-Z0-9]{7}$/.test(data.docId)
     && typeof data.periodEnd === "string" && datePattern.test(data.periodEnd)
@@ -114,9 +135,9 @@ const fields = {
     description: "Only for a guidance revision batch. Omit to check all tracked issuers. Review matches before approving." },
   kind: { type: "string", enum: filingKinds, description: "EDINET filing only. Omit for latest of either kind." },
   period: { type: "string", pattern: filingPeriod.source, description: "Earnings period end YYYY-MM. Defaults to latest in the covered sources. Issuer PDFs require a calendar quarter end." },
-  docId: { type: "string", pattern: "^S[A-Z0-9]{7}$", description: "For japan-ir-evidence only. Use the code and docId from an EDINET screen or watchlist to ask about one reported revenue or operating income figure." },
+  docId: { type: "string", pattern: "^S[A-Z0-9]{7}$", description: "For japan-ir-evidence only. Use the code and docId from an EDINET screen or watchlist to ask about reported revenue, operating income or net income attributable to owners of the parent." },
   question: { type: "string", minLength: 1, maxLength: 280, description:
-    "For earnings status, supply only code to list covered periods and metrics. For a specific release or quote, ask about revenue, operating income, capex or a YoY change in Japanese or English. Questions are public URL parameters." },
+    "For earnings status, supply only code to list covered periods and metrics. For a specific release or quote, ask about revenue, operating income, parent net income (純利益), capex or a YoY change in Japanese or English. Questions are public URL parameters." },
   series: { type: "string", enum: series, description: "Economic release only. Defaults to cpi-core-yoy." },
 };
 
@@ -181,7 +202,7 @@ function tool(action, description, products, additional = {}) {
 
 const tools = [
   tool("sample", "Show a free historical example of the response and citations for a supported product. Use this to inspect JSON fields before choosing a report. For Japan earnings PDFs, GDP and CPI, nextSteps links to current coverage.", reports),
-  tool("status", "Check current coverage for Japan earnings PDFs (日本株の決算資料), sales or operating income YoY, EDINET filings, corporate guidance revisions, JGB yields, bond auctions, FX reserves, GDP, CPI or labour statistics. For japan-ir-evidence, omit code to browse issuers or use code alone for cumulative and single-quarter options. Add a question for the free release ID, price and evidence check. Use watchlist for several EDINET issuers.", [...reports, filing], fields),
+  tool("status", "Check current coverage for Japan earnings PDFs (日本株の決算資料), sales, operating income or parent net income (純利益) YoY, EDINET filings, corporate guidance revisions, JGB yields, bond auctions, FX reserves, GDP, CPI or labour statistics. For japan-ir-evidence, omit code to browse issuers or use code alone for cumulative and single-quarter options. Add a question for the free release ID, price and evidence check. Use watchlist for several EDINET issuers.", [...reports, filing], fields),
   tool("quote", "Get a free, unsigned Base USDC quote for one Japanese financial data request. No wallet, API key or payment. Check coverage with japan_finance_status or select EDINET filings with japan_finance_watchlist first. Use code plus one question for earnings PDFs, series for CPI or GDP, code for guidance, and codes plus kind for 2–10 filings in one payment. JGB and FX reports need only product. Bank dates default to today in Tokyo. Pin releaseId to reject changes. Only an approved wallet can pay the quoted total.", [...reports, filing, ...calendars], {
     ...fields,
     codes: { type: "array", items: issuerField, minItems: 2, maxItems: maxFilings, uniqueItems: true,
@@ -323,10 +344,10 @@ export function singleFigureChecks(entries) {
     const single = entry.singleFigure;
     if (!single || entry.comparison !== "year_over_year" || !Array.isArray(single.metrics)) return [];
     const { code, docId, periodEnd } = entry;
-    const metrics = ["revenue", "operating_income"].filter(id => single.metrics.includes(id)
-      && entry.availableMetrics?.includes(id === "revenue" ? "revenue" : "operatingProfit"));
+    const fields = { revenue: "revenue", operating_income: "operatingProfit", net_income: "profitAttributableToOwners" };
+    const metrics = Object.keys(fields).filter(id => single.metrics.includes(id) && entry.availableMetrics?.includes(fields[id]));
     if (!metrics.length || !datePattern.test(periodEnd) || !filingCode.test(code) || !/^S[A-Z0-9]{7}$/.test(docId)) return [];
-    const metric = metrics.includes("operating_income") ? "operating income" : "revenue";
+    const metric = metrics.includes("operating_income") ? "operating income" : metrics.includes("revenue") ? "revenue" : "net income attributable to owners of the parent";
     const args = { product: ir, code, docId, period: periodEnd.slice(0, 7), question: "How did consolidated " + metric + " change year over year?" };
     const statusUrl = origin + "/api/jp-data/" + ir + "/status?" + queryFor("status", args);
     const amount = atomic(single.releasePrice);
@@ -533,7 +554,7 @@ function earningsDirectory(data) {
     && !data.releaseId && !data.purchaseUrl && !data.code && Array.isArray(data.issuers)
     && data.issuers.length > 0 && data.issuers.length <= issuerAliases.size);
   const seen = new Set();
-  const issuers = data.issuers.map(({ code, periodEnds, singleQuarterEnds }) => {
+  const issuers = data.issuers.map(({ code, periodEnds, singleQuarterEnds, netIncomeEnds = [] }) => {
     const aliases = issuerAliases.get(code);
     check(aliases && !seen.has(code)
       && Array.isArray(periodEnds) && periodEnds.length > 0 && periodEnds.length <= 12
@@ -541,7 +562,9 @@ function earningsDirectory(data) {
       && Array.isArray(singleQuarterEnds) && singleQuarterEnds.length <= 1
       && singleQuarterEnds.every(end => codes.includes(code) && end === "2026-09-30" && periodEnds.includes(end)));
     seen.add(code);
-    return { code, aliases: [...aliases], periodEnds, singleQuarterEnds };
+    check(Array.isArray(netIncomeEnds) && netIncomeEnds.length <= 12 && netIncomeEnds.every(reportDay)
+      && new Set(netIncomeEnds).size === netIncomeEnds.length);
+    return { code, aliases: [...aliases], periodEnds, singleQuarterEnds, ...(netIncomeEnds.length && { netIncomeEnds }) };
   });
   return { product: ir, state: "choose_issuer", coverage: "pilot_catalog", paymentMade: false, issuers };
 }
@@ -551,31 +574,39 @@ function earningsChoices(code, data) {
     && data.coverage === "pilot_catalog" && !data.releaseId && !data.purchaseUrl
     && Array.isArray(data.options) && data.options.length > 0 && data.options.length <= 12);
   const fromFiling = filingOnlyCodes.includes(code);
-  function choice({ period, periodStart, periodEnd, metric, publishedOn, page, prepare, quarterBasis }, standalone) {
+  function choice({ period, periodStart, periodEnd, metric, publishedOn, page, prepare, quarterBasis }, standalone, netIncome = false) {
+    const needsFiling = fromFiling || netIncome;
     const query = prepare?.query;
     check(prepare?.product === ir && query?.code === code && query.period === period
       && reportDay(periodEnd) && period === periodEnd.slice(0, 7)
       && (periodStart === undefined || (reportDay(periodStart) && periodStart <= periodEnd))
       && reportDay(publishedOn) && publishedOn >= periodEnd
-      && ["operating_income", "revenue"].includes(metric) && Number.isSafeInteger(page) && page > 0);
+      && (netIncome ? metric === "net_income" && reportDay(periodStart) && periodStart < periodEnd
+        : ["operating_income", "revenue"].includes(metric))
+      && Number.isSafeInteger(page) && page > 0);
     const { docId } = query;
-    check(fromFiling ? typeof docId === "string" && /^S[A-Z0-9]{7}$/.test(docId) : docId === undefined);
+    check(needsFiling ? typeof docId === "string" && /^S[A-Z0-9]{7}$/.test(docId) : docId === undefined);
     if (standalone) {
       check(!fromFiling && codes.includes(code) && periodStart === "2026-07-01" && periodEnd === "2026-09-30"
         && quarterBasis === (code === "6758" ? "reported" : "interim_minus_first_quarter"));
     } else {
-      check(quarterBasis === undefined && (fromFiling || !(periodStart === "2026-07-01" && periodEnd === "2026-09-30")));
+      check(quarterBasis === undefined && (needsFiling || !(periodStart === "2026-07-01" && periodEnd === "2026-09-30")));
     }
     return { period, periodStart, periodEnd, metric, publishedOn, page,
-      ...(fromFiling && { docId }), ...(standalone && { quarterBasis }) };
+      ...(needsFiling && { docId }), ...(standalone && { quarterBasis }) };
   }
   const options = data.options.map(o => choice(o, false));
+  const income = data.netIncomeOptions === undefined ? [] : data.netIncomeOptions;
+  check(Array.isArray(income) && income.length <= 12);
+  const netIncomeOptions = income.map(o => choice(o, false, true));
+  check(new Set(netIncomeOptions.map(o => o.docId)).size === netIncomeOptions.length);
   const quarters = data.singleQuarterOptions === undefined ? [] : data.singleQuarterOptions;
   check(Array.isArray(quarters) && quarters.length <= 2);
   const singleQuarterOptions = quarters.map(o => choice(o, true));
   check(new Set(singleQuarterOptions.map(o => o.metric)).size === singleQuarterOptions.length);
   return { product: ir, code, state: "choose_metric", coverage: "pilot_catalog", paymentMade: false,
     releasePrice: { amount: data.releasePrice.amount, currency: "USDC", network }, options,
+    ...(netIncomeOptions.length && { netIncomeOptions }),
     ...(singleQuarterOptions.length && { singleQuarterOptions }) };
 }
 
@@ -794,6 +825,7 @@ function summaryFor(action, args, data) {
   }
   if (product === ir && data.source === "EDINET") {
     Object.assign(result, { source: "EDINET", coverage: "pilot_catalog", docId: data.docId });
+    if (asksForNetIncome(args.question)) Object.assign(result, { metric: "net_income", periodStart: data.periodStart });
   }
   if (action === "quote") {
     Object.assign(result, { unsigned: true, atomicAmount: data.atomicAmount, asset: usdc, payTo: seller });
@@ -810,7 +842,7 @@ const failure = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, mes
 export const modernVersion = "2026-07-28";
 export const httpVersions = [modernVersion, ...versions.slice(0, 3)];
 export const versionField = "io.modelcontextprotocol/protocolVersion";
-const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.15.0" };
+const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.16.0" };
 const readInstructions = "Read-only Japan financial data previews and unsigned quotes. Never provide credentials or payment signatures.";
 
 export function withDiscovery(handler, serverInfo, instructions, { http = true, checkout = false } = {}) {

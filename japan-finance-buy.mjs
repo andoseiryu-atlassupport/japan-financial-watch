@@ -11,7 +11,7 @@ import { x402Client } from "@x402/core/client";
 import { decodePaymentRequiredHeader, decodePaymentResponseHeader, decodePaymentSignatureHeader, encodePaymentSignatureHeader } from "@x402/core/http";
 import { registerExactEvmScheme } from "@x402/evm/exact/client";
 import { privateKeyToAccount } from "viem/accounts";
-import { createSession, pinFilingQuery, queryFor, tokyoIssuer, watchlistPlan } from "./japan-finance-mcp.mjs";
+import { asksForNetIncome, createSession, pinFilingQuery, queryFor, tokyoIssuer, watchlistPlan } from "./japan-finance-mcp.mjs";
 
 const root = "https://x402-boj-macro-snapshot.vercel.app/api/jp-data/";
 const network = "eip155:8453";
@@ -276,6 +276,9 @@ function matchesRelease(quote, { product, data, sources }) {
   if (product === ir) {
     if (data.code !== params.get("code") || data.releaseId !== quote.releaseId) return false;
     const docId = params.get("docId");
+    if (asksForNetIncome(params.get("question")) && (!docId || data.metric !== "net_income"
+        || data.scope !== "連結 / Consolidated" || data.unit !== "JPY"
+        || data.evidence?.page !== quote.availableFacts?.[0]?.page)) return false;
     if (!docId) return data.docId === undefined;
     const page = data.evidence?.page;
     const url = "https://disclosure2dl.edinet-fsa.go.jp/searchdocument/pdf/" + docId + ".pdf#page=" + page;
