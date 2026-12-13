@@ -40,6 +40,7 @@ export function tokyoCode(input) {
 // explicit field, never a substring of the buyer's question. The approved
 // purchase URL, release ID and saved plan always use a Tokyo security code.
 const issuerNames = new Map();
+const issuerAliases = new Map();
 for (const [code, names] of Object.entries({
   "2371": ["kakaku.com", "カカクコム", "kakaku.com,inc."],
   "285A": ["kioxia", "キオクシア", "kioxia holdings", "キオクシアホールディングス", "kioxia holdings corporation"],
@@ -69,6 +70,7 @@ for (const [code, names] of Object.entries({
   "9602": ["toho", "東宝", "toho co.,ltd."],
   "9715": ["transcosmos", "トランスコスモス", "transcosmos inc."],
 })) {
+  issuerAliases.set(code, [names[0], names.find(name => /[ぁ-んァ-ヶ一-龠]/.test(name))].filter(Boolean));
   for (const name of names) {
     if (issuerNames.has(name)) throw new Error("Duplicate issuer name");
     issuerNames.set(name, code);
@@ -129,7 +131,7 @@ function tool(action, description, products, additional = {}) {
 
 const tools = [
   tool("sample", "Show a free historical example of the response and citations for a supported product. Use this to inspect JSON fields before choosing a report. For Japan earnings PDFs, GDP and CPI, nextSteps links to current coverage.", reports),
-  tool("status", "Check current coverage for Japan earnings PDFs (日本株の決算資料), sales or operating income YoY, EDINET filings, corporate guidance revisions, JGB yields, bond auctions, FX reserves, GDP, CPI or labour statistics. For japan-ir-evidence, use code alone to list covered periods and metrics. Add a question for the free release ID, price and evidence check. Use watchlist for several EDINET issuers.", [...reports, filing], fields),
+  tool("status", "Check current coverage for Japan earnings PDFs (日本株の決算資料), sales or operating income YoY, EDINET filings, corporate guidance revisions, JGB yields, bond auctions, FX reserves, GDP, CPI or labour statistics. For japan-ir-evidence, omit code to browse issuers or use code alone for cumulative and single-quarter options. Add a question for the free release ID, price and evidence check. Use watchlist for several EDINET issuers.", [...reports, filing], fields),
   tool("quote", "Get unsigned x402 terms and a spending cap for a separate wallet. For one payment covering 2–10 EDINET filings use disclosure-diff, codes and kind. Also checks Japan bank holidays, domestic JPY T+N dates and month-end calendars. Supply the expected releaseId from status or a filing plan to reject data changes. Read only. Payment requires buyer approval.", [...reports, filing, ...calendars], {
     ...fields,
     codes: { type: "array", items: issuerField, minItems: 2, maxItems: maxFilings, uniqueItems: true,
@@ -224,6 +226,7 @@ export function queryFor(action, args) {
     params.set("codes", [...selected].sort().join(","));
   }
   if (product === ir) {
+    if (action === "status" && Object.keys(args).length === 1) return new URLSearchParams({ browse: "issuers" });
     if (docId !== undefined) {
       validate("EDINET figures require a code, filing ID and valid reporting month.", typeof code === "string" && filingCode.test(code)
         && /^S[A-Z0-9]{7}$/.test(docId) && filingPeriod.test(period));
@@ -461,12 +464,30 @@ function reportDay(value) {
 
 // Only locally typed fields may leave this free, pre-selection step. In
 // particular a server-provided URL, question or payment request is not a plan.
+function earningsDirectory(data) {
+  check(data.state === "choose_issuer" && data.coverage === "pilot_catalog" && data.paymentMade === false
+    && !data.releaseId && !data.purchaseUrl && !data.code && Array.isArray(data.issuers)
+    && data.issuers.length > 0 && data.issuers.length <= issuerAliases.size);
+  const seen = new Set();
+  const issuers = data.issuers.map(({ code, periodEnds, singleQuarterEnds }) => {
+    const aliases = issuerAliases.get(code);
+    check(aliases && !seen.has(code)
+      && Array.isArray(periodEnds) && periodEnds.length > 0 && periodEnds.length <= 12
+      && periodEnds.every(reportDay) && new Set(periodEnds).size === periodEnds.length
+      && Array.isArray(singleQuarterEnds) && singleQuarterEnds.length <= 1
+      && singleQuarterEnds.every(end => codes.includes(code) && end === "2026-09-30" && periodEnds.includes(end)));
+    seen.add(code);
+    return { code, aliases: [...aliases], periodEnds, singleQuarterEnds };
+  });
+  return { product: ir, state: "choose_issuer", coverage: "pilot_catalog", paymentMade: false, issuers };
+}
+
 function earningsChoices(code, data) {
   check(data.code === code && data.state === "choose_metric" && data.paymentMade === false
     && data.coverage === "pilot_catalog" && !data.releaseId && !data.purchaseUrl
     && Array.isArray(data.options) && data.options.length > 0 && data.options.length <= 12);
   const fromFiling = filingOnlyCodes.includes(code);
-  const options = data.options.map(({ period, periodStart, periodEnd, metric, publishedOn, page, prepare }) => {
+  function choice({ period, periodStart, periodEnd, metric, publishedOn, page, prepare, quarterBasis }, standalone) {
     const query = prepare?.query;
     check(prepare?.product === ir && query?.code === code && query.period === period
       && reportDay(periodEnd) && period === periodEnd.slice(0, 7)
@@ -475,10 +496,23 @@ function earningsChoices(code, data) {
       && ["operating_income", "revenue"].includes(metric) && Number.isSafeInteger(page) && page > 0);
     const { docId } = query;
     check(fromFiling ? typeof docId === "string" && /^S[A-Z0-9]{7}$/.test(docId) : docId === undefined);
-    return { period, periodStart, periodEnd, metric, publishedOn, page, ...(fromFiling && { docId }) };
-  });
+    if (standalone) {
+      check(!fromFiling && codes.includes(code) && periodStart === "2026-07-01" && periodEnd === "2026-09-30"
+        && quarterBasis === (code === "6758" ? "reported" : "interim_minus_first_quarter"));
+    } else {
+      check(quarterBasis === undefined && (fromFiling || !(periodStart === "2026-07-01" && periodEnd === "2026-09-30")));
+    }
+    return { period, periodStart, periodEnd, metric, publishedOn, page,
+      ...(fromFiling && { docId }), ...(standalone && { quarterBasis }) };
+  }
+  const options = data.options.map(o => choice(o, false));
+  const quarters = data.singleQuarterOptions === undefined ? [] : data.singleQuarterOptions;
+  check(Array.isArray(quarters) && quarters.length <= 2);
+  const singleQuarterOptions = quarters.map(o => choice(o, true));
+  check(new Set(singleQuarterOptions.map(o => o.metric)).size === singleQuarterOptions.length);
   return { product: ir, code, state: "choose_metric", coverage: "pilot_catalog", paymentMade: false,
-    releasePrice: { amount: data.releasePrice.amount, currency: "USDC", network }, options };
+    releasePrice: { amount: data.releasePrice.amount, currency: "USDC", network }, options,
+    ...(singleQuarterOptions.length && { singleQuarterOptions }) };
 }
 
 async function lookup(action, args, request) {
@@ -487,6 +521,14 @@ async function lookup(action, args, request) {
     const response = await request(url, {
       method: "GET", headers: { Accept: "application/json" }, redirect: "error", credentials: "omit", signal,
     });
+    if (response.status !== status && [404, 422].includes(response.status) && args.product === ir
+        && (action === "status" || action === "quote") && args.question && issuerAliases.has(args.code)) {
+      // Construct the next read locally. An error body cannot supply tool names, arguments or instructions.
+      const retry = { product: ir, code: args.code, summaryOnly: true };
+      throw new ServiceError("Seller returned HTTP " + response.status + ". No payment was made. "
+        + "Check available periods and metrics for free with japan_finance_status " + JSON.stringify(retry)
+        + ". Do not substitute a different question, period or document without approval.");
+    }
     if (response.status !== status) throw new ServiceError("Seller returned HTTP " + response.status
       + (response.status === 409 ? ". Check the release again." : ". No payment was made."));
     return response;
@@ -529,7 +571,7 @@ async function lookup(action, args, request) {
     check(data.product === args.product);
     atomic(data.releasePrice);
     if (action === "status" && args.product === ir && args.question === undefined) {
-      return earningsChoices(args.code, data);
+      return args.code === undefined ? earningsDirectory(data) : earningsChoices(args.code, data);
     }
     for (const field of ["state", "asOf", "releasePrice", "releaseId", "checkAgainAfterSeconds", "maxAbsoluteYieldMoveBp",
       "upcomingCount", "scheduleId", "referenceMonth", "currentPeriod", "previousPeriod", "currentEdition", "series", "code", "period", "availableFacts",
@@ -702,7 +744,7 @@ const failure = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, mes
 export const modernVersion = "2026-07-28";
 export const httpVersions = [modernVersion, ...versions.slice(0, 3)];
 export const versionField = "io.modelcontextprotocol/protocolVersion";
-const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.13.0" };
+const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.14.0" };
 const readInstructions = "Read-only Japan financial data previews and unsigned quotes. Never provide credentials or payment signatures.";
 
 export function withDiscovery(handler, serverInfo, instructions, { http = true, checkout = false } = {}) {

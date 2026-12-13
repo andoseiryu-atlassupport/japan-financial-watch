@@ -34,7 +34,11 @@ Check `docId`, `periodEnd`, `availableFacts` and `releasePrice`. Use the same ar
 
 [日本株の決算資料を会社名で検索 / See Toyota's covered periods and pages](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/japan-ir-evidence/status?code=Toyota)
 
-On the read-only MCP endpoint call `japan_finance_status` with `{"summaryOnly":true,"product":"japan-ir-evidence","code":"Toyota"}`. This free lookup returns `choose_metric` and a list of cumulative reporting periods, metrics and PDF page numbers. Pick a period and ask about one metric. Preserve `docId` if present. A September cumulative result for a March year-end company covers April through September. Check the date range before using it as a quarterly result.
+Call `japan_finance_status` with `{"product":"japan-ir-evidence","summaryOnly":true}` on the read-only MCP endpoint to see supported Japanese stocks, aliases and reporting dates. Choose a code yourself. No company is selected for you.
+
+Add `"code":"Toyota"` to get `choose_metric`. The `options` list covers cumulative results. For a March year-end, the September half-year includes April through September. The separate `singleQuarterOptions` list covers July through September alone where available. Its `quarterBasis` distinguishes directly reported results from half-year totals less the first quarter.
+
+Choose one metric and period, preserving `docId` when present. For a standalone quarter ask, for example, `{"product":"japan-ir-evidence","code":"7203","period":"2026-09","question":"How did consolidated operating income change year over year for July-September 2026 alone?","summaryOnly":true}`. An unsupported question or report can return HTTP 422 or 404. Recheck the free menu using the same code. Never substitute another period, metric or document without approval.
 
 [本田技研工業の連結営業利益を調べる / Check Honda's annual operating result](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/japan-ir-evidence/status?code=Honda&period=2026-03&question=How+did+consolidated+operating+income+change+year+over+year%3F&via=guide)
 
@@ -71,7 +75,7 @@ Use the [read-only MCP endpoint](https://x402-boj-macro-snapshot.vercel.app/mcp)
 Install the read-only extension from this repository. Review the permissions when prompted.
 
 ```sh
-gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.13.0
+gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.14.0
 gemini mcp list
 ```
 
@@ -118,13 +122,19 @@ Agents using [A2A](https://x402-boj-macro-snapshot.vercel.app/.well-known/agent-
 
 [AgentPay402](https://agentpay.x402jp.com/) can inspect a public, pinned URL before payment. If the buyer has chosen that service, pass `walletOptions.agentPay402.probe.arguments` to its read-only `check_seller` tool. Check the URL, `would_block`, `within_limits` and `would_pay` against the buyer's approved network, asset, recipient and amount. A probe sends the URL to AgentPay402. It cannot authorize payment or enforce a new spending cap.
 
+### Find the API with Tab
+
+If you already use [Tab](https://github.com/paidwithtab/tab), call `tab_search` with `{"query":"日本株の決算資料","max_price":"0.01","kinds":"x402"}`. Look for the GET resource on `x402-boj-macro-snapshot.vercel.app` at `/api/jp-data/japan-ir-evidence`. The catalog URL alone describes an example. Use the free status check for your specific issuer and question before quoting.
+
+Pass the exact returned `purchaseUrl` to `tab_estimate` in the `calls` array as an object with a `url` field. Tab 3.3.0 can exclude on-chain payments from its displayed total. An individual Base USDC call with amount `10000` costs 0.01 USDC even when the total reads `$0.00`. Confirm the live token, network, seller, release and maximum spend against the buyer's policy before authorizing that exact URL. Search and estimation do not pay.
+
 ## Get a free result
 
 For a coverage and price summary with no checkout actions, use the free [research skill](skills/japan-financial-watch/SKILL.md) with an existing trusted MCP connection. A call with `summaryOnly: true` returns no URLs, arbitrary text, wallet actions or approval files. The default tool responses remain available for independent buyer integrations.
 
 ### Optional local client for operators
 
-Use Node.js 22 or newer. Review the source and dependencies of [v1.13.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.13.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.13.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
+Use Node.js 22 or newer. Review the source and dependencies of [v1.14.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.14.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.14.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
 
 Install only the verified local archive. The examples use a local executable and require no credentials for a free check.
 
