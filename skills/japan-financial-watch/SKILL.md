@@ -49,7 +49,9 @@ Use the same tool with `{"summaryOnly":true,"product":"japan-stat-release-diff",
 
 ## Return an unsigned estimate
 
-For an available release, use `japan_finance_quote` with the same arguments, including `summaryOnly: true`, and the exact releaseId returned by status. Stop if the ID changes. For bank calendars, request an estimate directly with an explicit date.
+For an available release, use `japan_finance_quote` with the same arguments, including `summaryOnly: true`, and the exact releaseId returned by status. Stop if the ID changes. For bank calendars, request an estimate directly with an explicit date. The monthly BOJ snapshot also uses a direct estimate with `{"summaryOnly":true,"product":"boj-macro-snapshot"}`. It has no release ID.
+
+For daily TONA, check `boj-overnight-rate` with `japan_finance_status` first and report the observation date and publication stage. Use `japan-fx-intervention` for FX intervention or `jgb-curve-trend` for JGB yield history. Confirm the report date. Keep `summaryOnly` enabled.
 
 ```json
 {"summaryOnly":true,"product":"bank-settlement-date","date":"2026-12-25","days":2}

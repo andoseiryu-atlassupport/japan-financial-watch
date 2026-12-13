@@ -87,7 +87,7 @@ Use the [read-only MCP endpoint](https://x402-boj-macro-snapshot.vercel.app/mcp)
 Install the read-only extension from this repository. Review the permissions when prompted.
 
 ```sh
-gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.16.0
+gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.17.0
 gemini mcp list
 ```
 
@@ -99,7 +99,7 @@ Use Streamable HTTP at `https://x402-boj-macro-snapshot.vercel.app/mcp`. No inst
 
 1. Call `japan_finance_sample` with `{"product":"japan-ir-evidence"}` or `{"product":"japan-stat-release-diff"}`.
 2. Choose a current question or series from `nextSteps`. Call the specified `japan_finance_status` tool with its `arguments`. Check the reporting period and availability.
-3. Pass those arguments and the returned `releaseId` to `japan_finance_quote`. Save the unsigned `structuredContent` as `quote.json` to use the direct buyer.
+3. Pass those arguments and the returned `releaseId` to `japan_finance_quote`. If the result includes `directCheckout`, save its full `structuredContent` as `quote.json` to use the direct buyer.
 
 For multiple companies, start with `japan_finance_watchlist` and a list of public securities codes. See the [EDINET comparison](#compare-japanese-companies) below.
 
@@ -117,16 +117,28 @@ On the separate checkout server, `japan_finance_buy_earnings` accepts the ticker
 
 ## Quotes for agents with a wallet
 
-The read-only `japan_finance_quote` tool returns the total USDC amount for a requested report or bank calendar lookup. No wallet or API key is needed. Run `tools/list` for working examples in `inputSchema.examples` and the result contract in `outputSchema`. A successful quote always has `unsigned: true` and `paymentMade: false`. The decimal `releasePrice.amount` and the integer string `atomicAmount` express the same total, with one USDC equal to 1,000,000 atomic units. Use `summaryOnly: true` to omit links and wallet options.
+The read-only `japan_finance_quote` tool covers all 20 products and returns the total USDC amount for a requested report or bank calendar lookup. No wallet or API key is needed. Run `tools/list` for working examples in `inputSchema.examples` and the result contract in `outputSchema`. A successful quote always has `unsigned: true` and `paymentMade: false`. The decimal `releasePrice.amount` and the integer string `atomicAmount` express the same total, with one USDC equal to 1,000,000 atomic units. Use `summaryOnly: true` to omit links and wallet options.
 
 | Task | Example arguments |
 | --- | --- |
+| Check the monthly Bank of Japan snapshot | `{"product":"boj-macro-snapshot"}` |
+| Check daily TONA and publication stage | `{"product":"boj-overnight-rate"}` |
+| Check Japanese FX intervention | `{"product":"japan-fx-intervention"}` |
+| Check weekly securities flows | `{"product":"japan-portfolio-flows"}` |
+| Compare JGB yield changes over time | `{"product":"jgb-curve-trend"}` |
+| Check published wage revisions | `{"product":"japan-wage-release-revisions"}` |
+| Find earnings announcements | `{"product":"japan-ir-announcement-search","codes":["Toyota","Sony"],"category":"earnings"}` |
+| Find an observation for a specific period | `{"product":"japan-official-data-search","series":"real-gdp-qoq","period":"2026-Q3"}` |
 | Check a Japanese bank holiday | `{"product":"bank-business-day","date":"2026-12-31"}` |
 | Calculate T+2 for domestic JPY transfers | `{"product":"bank-settlement-date","date":"2026-12-30","days":2}` |
 | Review Japanese corporate guidance revisions | `{"product":"japan-guidance-revision-batch"}` |
 | Verify a particular EDINET filing | `{"product":"disclosure-diff","code":"7203","kind":"interim"}` |
 
-For reports, add the `releaseId` from status or a watchlist entry. Check the issuer, scope, date, currency, network, destination and amount against the approved request. A guidance batch covers the verified matches shown in the quote. A single filing quote covers one issuer. Use `codes` and `kind` to quote a group with a matching period. When `operatingMarginComparison.included` is true, the combined purchase also ranks the companies by the change in their operating margins since the prior year. See the [illustrative comparison](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/disclosure-sample) under `combinedExample`.
+For the daily overnight rate, check `observationDate`, `publishedOn` and `stage` (provisional or final). For monthly BOJ data, ask for a quote directly. The monthly product has no release ID or stored receipt. If delivery is uncertain, check the original transaction before taking any further action.
+
+日銀の月次統計と、無担保コール翌日物金利（TONA）の日次統計は別の資料です。日次統計は速報と確報の区分、対象日、公表日を照合してください。為替介入、対外・対内証券売買、国債の利回り推移も個別に見積もれます。
+
+For versioned reports, add the `releaseId` from status or a watchlist entry. Check the issuer, scope, date, currency, network, destination and amount against the approved request. A guidance batch covers the verified matches shown in the quote. A single filing quote covers one issuer. Use `codes` and `kind` to quote a group with a matching period. When `operatingMarginComparison.included` is true, the combined purchase also ranks the companies by the change in their operating margins since the prior year. See the [illustrative comparison](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/disclosure-sample) under `combinedExample`.
 
 After approval, use **one** wallet route. An x402 MCP client can pass `walletOptions.mcpX402.arguments` to `japan_finance_buy` on the separate checkout server above. An agent with [Coinbase Wallet MCP](https://docs.cdp.coinbase.com/ai-agents/coinbase-for-agents/wallet-mcp#pay-for-apis-with-x402) can inspect the same URL for free with `probe_x402_response` and `walletOptions.coinbaseWallet.probe.arguments`. If approved, use the live `initiate_x402_request` schema to enforce `maxPayment` at the stated USDC ceiling. Initiation may pay immediately. An agent already using [AgentCash](https://agentcash.dev/docs/tools/fetch) can pass `walletOptions.agentCash.arguments` to its `fetch` tool. That call can spend funds. Its `maxAmount` is the individual price in USD. Check the aggregate budget independently and save the receipt. If a request times out, check the original transaction before attempting recovery.
 
@@ -146,7 +158,7 @@ For a coverage and price summary with no checkout actions, use the free [researc
 
 ### Optional local client for operators
 
-Use Node.js 22 or newer. Review the source and dependencies of [v1.16.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.16.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.16.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
+Use Node.js 22 or newer. Review the source and dependencies of [v1.17.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.17.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.17.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
 
 Install only the verified local archive. The examples use a local executable and require no credentials for a free check.
 

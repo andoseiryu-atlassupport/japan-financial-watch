@@ -22,6 +22,19 @@ const screens = ["revenue-up-profit-down", "revenue-up-profit-up", "revenue-down
 const filingMetrics = ["revenue", "operatingProfit", "profitAttributableToOwners"];
 const maxFilings = 10;
 const reports = ["jgb-curve-change", "jgb-auction-calendar", "japan-fx-reserves", "japan-bond-market-brief", ir, stats, guidance, batch];
+const monthly = "boj-macro-snapshot";
+const daily = "boj-overnight-rate";
+const trends = "jgb-curve-trend";
+const wages = "japan-wage-release-revisions";
+const announcements = "japan-ir-announcement-search";
+const statistics = "japan-official-data-search";
+const irCategories = ["earnings", "guidance_revision", "dividend", "buyback"];
+// These releases have no attribution query field. Preserve the seller's
+// canonical URL, including a bare path for the monthly snapshot.
+const otherReleases = [daily, trends, "japan-portfolio-flows", "japan-fx-intervention", wages, announcements, statistics];
+const statusProducts = [...reports, filing, ...otherReleases];
+const bojPaths = new Map([[daily, "/api/boj/overnight-rate"], [monthly, "/api/boj/macro-snapshot"]]);
+const bojNames = new Map([[daily, "Japan Overnight Call Rate (TONA)"], [monthly, "Bank of Japan (BOJ) Macro Data"]]);
 const codes = ["6098", "6758", "6857", "6902", "7203", "7267", "7974", "8001", "8035", "9432"];
 // Sales and operating income for ten issuers stay on issuer PDFs. For these other
 // companies only a filing in the EDINET pilot can answer a one-figure query.
@@ -129,16 +142,31 @@ const periodPattern = /^(?:latest|20\d{2}-(?:03|06|09|12))$/;
 const filingPeriod = /^(?:latest|20\d{2}-(?:0[1-9]|1[0-2]))$/;
 const datePattern = /^20\d{2}-\d{2}-\d{2}$/;
 const releasePattern = /^[0-9a-f]{32}$/;
+const dailyPattern = /^20\d{2}-\d{2}-\d{2}-(?:provisional|final)-[0-9a-f]{16}$/;
+const anyReleasePattern = /^(?:[0-9a-f]{32}|20\d{2}-\d{2}-\d{2}-(?:provisional|final)-[0-9a-f]{16})$/;
+const statsPeriod = /^20\d{2}-(?:0[1-9]|1[0-2]|Q[1-4])$/;
+
+function validRelease(product, value) {
+  return typeof value === "string" && (product === daily ? dailyPattern.test(value) : releasePattern.test(value));
+}
+
+function validStatsPeriod(id, value) {
+  return typeof value === "string" && statsPeriod.test(value) && value.includes("Q") === id.startsWith("real-gdp-");
+}
 const fields = {
   code: { ...issuerField, description: issuerField.description + " Use docId for an exact EDINET filing. Issuer PDFs and single guidance cover " + codes.join(", ") + "." },
-  codes: { type: "array", items: { type: "string", enum: codes }, minItems: 4, maxItems: 10, uniqueItems: true,
-    description: "Only for a guidance revision batch. Omit to check all tracked issuers. Review matches before approving." },
+  codes: { type: "array", items: issuerField, minItems: 1, maxItems: 10, uniqueItems: true,
+    description: "For IR announcements choose 1–10 tracked companies. For the guidance batch use 4–10 numeric codes. Omit for all tracked companies." },
+  category: { type: "string", enum: irCategories, description: "IR announcement search only. Omit for all categories." },
+  since: { type: "string", pattern: datePattern.source, description: "IR announcements from this date in Japan, inclusive." },
+  until: { type: "string", pattern: datePattern.source, description: "IR announcements through this date in Japan, inclusive." },
   kind: { type: "string", enum: filingKinds, description: "EDINET filing only. Omit for latest of either kind." },
-  period: { type: "string", pattern: filingPeriod.source, description: "Earnings period end YYYY-MM. Defaults to latest in the covered sources. Issuer PDFs require a calendar quarter end." },
+  period: { type: "string", pattern: "^(?:latest|20\\d{2}-(?:0[1-9]|1[0-2]|Q[1-4]))$",
+    description: "Earnings period end YYYY-MM or latest. For japan-official-data-search use YYYY-MM, or YYYY-QN for real GDP. Omit for latest." },
   docId: { type: "string", pattern: "^S[A-Z0-9]{7}$", description: "For japan-ir-evidence only. Use the code and docId from an EDINET screen or watchlist to ask about reported revenue, operating income or net income attributable to owners of the parent." },
   question: { type: "string", minLength: 1, maxLength: 280, description:
     "For earnings status, supply only code to list covered periods and metrics. For a specific release or quote, ask about revenue, operating income, parent net income (純利益), capex or a YoY change in Japanese or English. Questions are public URL parameters." },
-  series: { type: "string", enum: series, description: "Economic release only. Defaults to cpi-core-yoy." },
+  series: { type: "string", enum: series, description: "Select one statistic for an official observation or release change. Defaults to cpi-core-yoy." },
 };
 
 // Ready-to-call examples use the same allowlist as queryFor / filingQuote.
@@ -154,6 +182,14 @@ const quoteExamples = [
   { product: batch },
   { product: filing, code: "7203", kind: "interim" },
   { product: filing, codes: ["7203", "7267"], kind: "interim" },
+  { product: daily },
+  { product: trends },
+  { product: "japan-portfolio-flows" },
+  { product: "japan-fx-intervention" },
+  { product: wages },
+  { product: announcements, codes: ["7203"], category: "earnings" },
+  { product: statistics, series: "cpi-core-yoy" },
+  { product: monthly },
   { product: "bank-business-day" },
   { product: settlement, days: 2 },
   { product: "bank-month-end" },
@@ -173,7 +209,7 @@ function quoteOutput(products) {
       atomicAmount: { type: "string", pattern: "^[1-9][0-9]*$", description: "Same total in millionths of one USDC." },
       unsigned: { type: "boolean", const: true }, paymentMade: { type: "boolean", const: false },
       asset: { type: "string", const: usdc }, payTo: { type: "string", const: seller },
-      releaseId: { type: "string", pattern: releasePattern.source, description: "Report version. Absent for bank calendars." },
+      releaseId: { type: "string", pattern: anyReleasePattern.source, description: "Report version. Absent for bank calendars and the monthly BOJ snapshot." },
       summaryOnly: { type: "boolean", const: true },
       purchaseUrl: { type: "string", description: "Exact GET resource for a separate wallet, omitted in summary mode." },
       walletOptions: { type: "object", required: ["requiresBuyerApproval", "chooseOne"],
@@ -202,14 +238,13 @@ function tool(action, description, products, additional = {}) {
 
 const tools = [
   tool("sample", "Show a free historical example of the response and citations for a supported product. Use this to inspect JSON fields before choosing a report. For Japan earnings PDFs, GDP and CPI, nextSteps links to current coverage.", reports),
-  tool("status", "Check current coverage for Japan earnings PDFs (日本株の決算資料), sales, operating income or parent net income (純利益) YoY, EDINET filings, corporate guidance revisions, JGB yields, bond auctions, FX reserves, GDP, CPI or labour statistics. For japan-ir-evidence, omit code to browse issuers or use code alone for cumulative and single-quarter options. Add a question for the free release ID, price and evidence check. Use watchlist for several EDINET issuers.", [...reports, filing], fields),
-  tool("quote", "Get a free, unsigned Base USDC quote for one Japanese financial data request. No wallet, API key or payment. Check coverage with japan_finance_status or select EDINET filings with japan_finance_watchlist first. Use code plus one question for earnings PDFs, series for CPI or GDP, code for guidance, and codes plus kind for 2–10 filings in one payment. JGB and FX reports need only product. Bank dates default to today in Tokyo. Pin releaseId to reject changes. Only an approved wallet can pay the quoted total.", [...reports, filing, ...calendars], {
+  tool("status", "Check current coverage for Japan earnings PDFs (日本株の決算資料), sales, operating income or parent net income (純利益) YoY, EDINET, IR announcements, guidance, TONA, JGB yields, bond auctions, portfolio flows, FX intervention and reserves, GDP, CPI and wages. For japan-ir-evidence, omit code to browse issuers or use code alone for cumulative and single-quarter options. Add a question for the free release ID, price and evidence check. Use watchlist for several EDINET issuers.", statusProducts, fields),
+  tool("quote", "Get an unsigned Base USDC quote for any of 20 Japanese financial data products. No wallet or key. Check coverage with japan_finance_status or select EDINET filings with japan_finance_watchlist first. Use code plus one question for earnings PDFs, series for CPI or GDP, code for guidance, and codes plus kind for 2–10 filings in one payment. For BOJ monthly data, daily TONA, JGB or FX use product alone. Pin releaseId for versioned reports. Only an approved wallet can pay the quoted total.", [...statusProducts, monthly, ...calendars], {
     ...fields,
-    codes: { type: "array", items: issuerField, minItems: 2, maxItems: maxFilings, uniqueItems: true,
-      description: "For disclosure-diff use 2–10 companies and an explicit kind for one payment. For the guidance batch use 4–10 supported numeric codes or omit for all." },
+    codes: { ...fields.codes, description: "For IR announcements use 1–10 companies. For disclosure-diff use 2–10 companies and an explicit kind for one payment. For the guidance batch use 4–10 numeric codes." },
     date: { type: "string", pattern: datePattern.source, description: "Bank calendars only. Defaults to today in Tokyo." },
     days: { type: "integer", minimum: 0, maximum: 10, description: "Japan bank settlement date only. Add this many business days after rolling forward. Defaults to 2." },
-    releaseId: { type: "string", pattern: releasePattern.source, description: "Optional expected release for reports, excluding bank calendars." },
+    releaseId: { type: "string", pattern: anyReleasePattern.source, description: "Optional expected release for reports. Omit for bank calendars and the monthly BOJ snapshot." },
   }),
   {
     name: "japan_finance_watchlist",
@@ -252,21 +287,24 @@ function validate(input, condition) {
 export function queryFor(action, args) {
   const { product, code, period = "latest", question, docId, date, releaseId } = args;
   const calendar = calendars.includes(product);
-  validate("Unknown product", reports.includes(product) || (action !== "sample" && product === filing) || (action === "quote" && calendar));
+  validate("Unknown product", reports.includes(product) || (action !== "sample" && statusProducts.includes(product))
+    || (action === "quote" && (calendar || product === monthly)));
   const allowed = ["product"];
   if (action !== "sample") {
     if (product === ir) allowed.push("code", "period", "question", "docId");
     if (product === stats) allowed.push("series");
+    if (product === statistics) allowed.push("series", "period");
+    if (product === announcements) allowed.push("codes", "since", "until", "category");
     if (product === filing) allowed.push("code", "kind");
     if (product === guidance) allowed.push("code");
     if (product === batch) allowed.push("codes");
     if (product === settlement) allowed.push("days");
     if (calendar) allowed.push("date");
-    else if (action === "quote") allowed.push("releaseId");
+    else if (action === "quote" && product !== monthly) allowed.push("releaseId");
   }
   validate("Unexpected argument for selected product", Object.keys(args).every(key => allowed.includes(key)
     && (key === "days" ? Number.isInteger(args.days) : key === "codes" ? Array.isArray(args.codes) : typeof args[key] === "string")));
-  validate("Invalid releaseId", releaseId === undefined || releasePattern.test(releaseId));
+  validate("Invalid releaseId", releaseId === undefined || validRelease(product, releaseId));
   if (action === "sample") return new URLSearchParams({ via: "mcp" });
   if (calendar) {
     const day = date ?? new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(new Date());
@@ -281,6 +319,33 @@ export function queryFor(action, args) {
     return params;
   }
   const params = new URLSearchParams();
+  if (product === announcements) {
+    if (args.codes !== undefined) {
+      validate("Choose 1–10 distinct tracked IR companies.", args.codes.length >= 1 && args.codes.length <= codes.length
+        && new Set(args.codes).size === args.codes.length && args.codes.every(id => codes.includes(id)));
+      params.set("codes", [...args.codes].sort().join(","));
+    }
+    for (const field of ["since", "until"]) {
+      if (args[field] === undefined) continue;
+      validate("Use a valid announcement date in Japan.", reportDay(args[field]));
+      params.set(field, args[field]);
+    }
+    validate("The start date must not follow the end date.", !args.since || !args.until || args.since <= args.until);
+    if (args.category !== undefined) {
+      validate("Unsupported announcement category.", irCategories.includes(args.category));
+      params.set("category", args.category);
+    }
+  }
+  if (product === statistics) {
+    const key = args.series ?? "cpi-core-yoy";
+    validate("Unknown economic series", series.includes(key));
+    params.set("series", key);
+    if (args.period !== undefined) {
+      validate("Use YYYY-QN for real GDP or YYYY-MM for a monthly statistic.", validStatsPeriod(key, args.period));
+      params.set("period", args.period);
+    }
+  }
+  if (otherReleases.includes(product) || product === monthly) return params;
   if (product === filing) {
     validate("EDINET requires one public code and optional filing kind", typeof code === "string" && filingCode.test(code)
       && (args.kind === undefined || filingKinds.includes(args.kind)));
@@ -610,6 +675,45 @@ function earningsChoices(code, data) {
     ...(singleQuarterOptions.length && { singleQuarterOptions }) };
 }
 
+// Only typed, matched metadata may appear in a compact read-only answer.
+// The query is rebuilt locally before the seller's exact URL is accepted.
+function releaseDetails(args, data) {
+  if (args.product === daily) {
+    const { observationDate, publishedOn, stage, nextExpectedAt } = data;
+    check(reportDay(observationDate) && reportDay(publishedOn) && observationDate <= publishedOn
+      && ["provisional", "final"].includes(stage) && data.releaseId.startsWith(observationDate + "-" + stage + "-")
+      && (nextExpectedAt === null || (typeof nextExpectedAt === "string" && /^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d\+09:00$/.test(nextExpectedAt)
+        && Number.isFinite(Date.parse(nextExpectedAt)))));
+    return { observationDate, publishedOn, stage, nextExpectedAt };
+  }
+  const { asOf } = data;
+  check(reportDay(asOf));
+  if (args.product === announcements) {
+    const expected = [...(args.codes ?? codes)].sort();
+    const { matchCount, since, until, category } = data;
+    check(data.state === "available" && Number.isSafeInteger(matchCount) && matchCount > 0
+      && Array.isArray(data.codes) && data.codes.length === expected.length && data.codes.every((v, i) => v === expected[i])
+      && since === (args.since ?? null) && until === (args.until ?? null) && category === (args.category ?? null));
+    return { asOf, codes: expected, matchCount, since, until, category };
+  }
+  if (args.product === statistics) {
+    const { series, period } = data;
+    check(data.state === "available" && series === (args.series ?? "cpi-core-yoy") && validStatsPeriod(series, period)
+      && (args.period === undefined || period === args.period));
+    return { asOf, series, period };
+  }
+  if (args.product === wages) {
+    const { edition, referencePeriod, comparisonCount } = data;
+    const months = typeof referencePeriod === "string" ? referencePeriod.split("/") : [];
+    check(["preliminary_to_final", "correction_notice"].includes(edition)
+      && months.length === (edition === "correction_notice" ? 2 : 1)
+      && months.every(m => /^20\d{2}-(?:0[1-9]|1[0-2])$/.test(m)) && months[0] <= months.at(-1)
+      && Number.isSafeInteger(comparisonCount) && comparisonCount >= 0);
+    return { asOf, edition, referencePeriod, comparisonCount };
+  }
+  return { asOf };
+}
+
 async function lookup(action, args, request) {
   const signal = AbortSignal.timeout(30_000);
   const get = async (url, status) => {
@@ -638,7 +742,7 @@ async function lookup(action, args, request) {
   }
   if (action === "quote" && args.product === filing && args.codes !== undefined) return filingQuote(args, get);
   let params = queryFor(action, args);
-  const base = origin + "/api/jp-data/" + args.product;
+  const base = origin + (bojPaths.get(args.product) ?? ("/api/jp-data/" + args.product));
   if (action === "sample") {
     const sampleUrl = base + "/sample?" + params;
     const data = await (await get(sampleUrl, 200)).json();
@@ -658,10 +762,10 @@ async function lookup(action, args, request) {
     return result;
   }
   const result = { product: args.product };
-  if (calendars.includes(args.product)) {
-    result.purchaseUrl = base + "?" + params;
+  if (args.product === monthly || calendars.includes(args.product)) {
+    result.purchaseUrl = params.size ? base + "?" + params : base;
   } else {
-    result.statusUrl = base + "/status?" + params;
+    result.statusUrl = base + "/status" + (params.size ? "?" + params : "");
     const data = await (await get(result.statusUrl, 200)).json();
     check(data.product === args.product);
     atomic(data.releasePrice);
@@ -707,7 +811,8 @@ async function lookup(action, args, request) {
       if (action === "status") return { ...result, purchaseUrl: null };
       throw new ServiceError("This release is unavailable. Check status later.");
     }
-    check(typeof data.releaseId === "string" && releasePattern.test(data.releaseId));
+    check(validRelease(args.product, data.releaseId));
+    if (otherReleases.includes(args.product)) Object.assign(result, releaseDetails(args, data));
     if (args.releaseId && args.releaseId !== data.releaseId) throw new ServiceError("Release changed. Refresh status.");
     // Preserve the seller's parameter order for x402 after checking every field.
     params.set("releaseId", data.releaseId);
@@ -727,7 +832,18 @@ async function walletQuote(args, result, get, combinedPlan) {
   const challenge = JSON.parse(Buffer.from(header, "base64").toString("utf8"));
   const body = await response.json();
   check(challenge.x402Version === 2 && challenge.resource?.url === result.purchaseUrl
-    && Array.isArray(challenge.accepts) && challenge.accepts.length === 1 && body.product === args.product);
+    && Array.isArray(challenge.accepts) && challenge.accepts.length === 1);
+  if (bojPaths.has(args.product)) {
+    // BOJ challenges predate the product field. Check both the canonical
+    // resource and declared operation, including the daily version if present.
+    check((body.product === undefined || body.product === args.product) && body.purchase?.method === "GET"
+      && body.purchase.path === bojPaths.get(args.product) && body.resource?.url === result.purchaseUrl
+      && challenge.resource.serviceName === bojNames.get(args.product)
+      && body.resource.serviceName === challenge.resource.serviceName);
+  } else check(body.product === args.product);
+  if (args.product === statistics || args.product === announcements) {
+    check(body.releaseId === result.releaseId && body.purchaseUrl === result.purchaseUrl);
+  }
   const terms = challenge.accepts[0];
   const amount = atomic(body.price);
   check(terms.scheme === "exact" && terms.network === network && terms.amount === amount
@@ -776,7 +892,9 @@ async function walletQuote(args, result, get, combinedPlan) {
       arguments: { product: args.product, purchaseUrl: result.purchaseUrl, amountAtomic: amount } },
     agentCash: { tool: "fetch", arguments: { url: result.purchaseUrl, method: "GET",
       paymentProtocol: "x402", paymentNetwork: "base", maxAmount: Number(amount) / 1e6 } },
-    recovery: "On an uncertain result, check for settlement before retrying. Reuse only the identical signed request.",
+    recovery: args.product === monthly
+      ? "Monthly snapshots have no stored receipt. Check the original transaction if delivery is uncertain. Never authorize a second payment automatically."
+      : "On an uncertain result, check for settlement before retrying. Reuse only the identical signed request.",
   };
   return { ...result, walletOptions, releasePrice: { amount: body.price.amount, network, currency: "USDC" },
     unsigned: true, paymentMade: false, method: "GET", x402Version: 2, scheme: "exact", atomicAmount: amount, asset: usdc, payTo: seller };
@@ -808,10 +926,11 @@ function summaryFor(action, args, data) {
     releasePrice: { amount: data.releasePrice.amount, currency: "USDC", network } };
   if (action === "status" && product === ir && args.question === undefined) return { ...summary, ...data };
   const available = Boolean(data.purchaseUrl);
-  const release = data.releaseId && releasePattern.test(data.releaseId) ? { releaseId: data.releaseId } : {};
+  const release = validRelease(product, data.releaseId) ? { releaseId: data.releaseId } : {};
   if (action === "status" && !available) return { ...summary, ...context, available };
   const price = { amount: data.releasePrice.amount, currency: "USDC", network };
   const result = { ...summary, ...context, ...release, available, releasePrice: price };
+  if (otherReleases.includes(product)) Object.assign(result, releaseDetails(args, data));
   if (product === filing && data.mode === "combined") {
     const { codes, mode, filings, periodStart, periodEnd, commonMetrics, payments, quantity } = data;
     Object.assign(result, { codes, mode, filings, periodStart, periodEnd, commonMetrics, payments, quantity });
@@ -842,7 +961,7 @@ const failure = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, mes
 export const modernVersion = "2026-07-28";
 export const httpVersions = [modernVersion, ...versions.slice(0, 3)];
 export const versionField = "io.modelcontextprotocol/protocolVersion";
-const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.16.0" };
+const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.17.0" };
 const readInstructions = "Read-only Japan financial data previews and unsigned quotes. Never provide credentials or payment signatures.";
 
 export function withDiscovery(handler, serverInfo, instructions, { http = true, checkout = false } = {}) {
@@ -913,7 +1032,7 @@ export function createSession(request = fetch, { stateless = false } = {}) {
       if (args.code !== undefined && [ir, filing, guidance].includes(args.product)) {
         args.code = tokyoIssuer(args.code);
       }
-      if (Array.isArray(args.codes) && (action === "watchlist" || action === "screen" ||
+      if (Array.isArray(args.codes) && (action === "watchlist" || action === "screen" || args.product === announcements ||
           (action === "quote" && args.product === filing))) {
         args.codes = args.codes.map(tokyoIssuer);
       }
