@@ -243,7 +243,7 @@ function tool(action, description, products, additional = {}) {
     name: "japan_finance_" + action, description,
     ...(action === "quote" && { outputSchema: quoteOutput(products) }),
     inputSchema: { type: "object",
-      ...(action === "quote" && { examples: quoteExamples }),
+      examples: action === "quote" ? quoteExamples : action === "status" ? [{ product: ir, code: "7203" }] : [{ product: ir }],
       properties: { product: { type: "string", enum: products, description: action === "quote"
         ? "Select one data request. Use disclosure-diff for EDINET, japan-ir-evidence for one cited answer, japan-stat-release-diff for a release change. See examples for all products."
         : "Select one Japanese data product." }, ...additional },
@@ -265,7 +265,7 @@ const tools = [
   {
     name: "japan_finance_watchlist",
     description: "Compare Japanese stocks using EDINET filings (有価証券報告書・半期報告書). Check 1–10 codes for free. For Japan’s five trading houses (五大商社) use 8001, 8002, 8031, 8053 and 8058 with kind interim. For 2–10 comparable reports, japan_finance_quote accepts codes and kind for a single payment. See reporting periods, available earnings metrics, filing IDs and total Base USDC cost before buying. For a single figure use japan_finance_status with product japan-ir-evidence, code, docId and a question. This tool cannot pay.",
-    inputSchema: { type: "object", properties: {
+    inputSchema: { type: "object", examples: [{ codes: ["7203", "7267"], kind: "interim" }], properties: {
       codes: { type: "array", items: issuerField, minItems: 1, maxItems: maxFilings,
         uniqueItems: true, description: "Tokyo tickers or covered names such as Toyota, Honda and デンソー. Resolved codes appear in request URLs." },
       kind: { type: "string", enum: filingKinds, description: "Annual or interim. Omit for the latest available filing of either kind." },
@@ -275,7 +275,9 @@ const tools = [
   {
     name: "japan_finance_screen",
     description: "Screen Japanese stocks by year-over-year revenue and either operating profit or net income attributable to owners of the parent (増収営業減益・増収最終減益). Uses the most recent cataloged EDINET filing per code and kind in a limited pilot. Requires both fiscal dates. Free matching codes and coverage counts. Up to 10 matches include an optional unsigned comparison plan. No wallet access.",
-    inputSchema: { type: "object", properties: {
+    inputSchema: { type: "object", examples: [{
+      screen: "revenue-up-net-income-down", kind: "interim", periodStart: "2026-04-01", periodEnd: "2026-09-30",
+    }], properties: {
       screen: { type: "string", enum: screens, description: "Use profit for operating profit, net-income for profit attributable to owners of the parent. Both comparisons are strict. Flat figures do not match." },
       kind: { type: "string", enum: filingKinds },
       periodStart: { type: "string", pattern: datePattern.source, description: "First day of the fiscal period, e.g. 2026-04-01." },
@@ -776,7 +778,7 @@ async function lookup(action, args, request) {
     const data = await (await get(sampleUrl, 200)).json();
     check(data.sample?.product === args.product && data.price?.amount === "0");
     atomic(data.releasePrice);
-    const result = { sampleUrl, exampleOnly: true, historical: data.historical === true, sample: data.sample,
+    const result = { sampleUrl, exampleOnly: true, paymentMade: false, historical: data.historical === true, sample: data.sample,
       releasePrice: data.releasePrice };
     if (data.nextSteps !== undefined) {
       check(Array.isArray(data.nextSteps) && data.nextSteps.length <= 5);
@@ -789,7 +791,7 @@ async function lookup(action, args, request) {
     }
     return result;
   }
-  const result = { product: args.product };
+  const result = { product: args.product, paymentMade: false };
   if (args.product === monthly || calendars.includes(args.product)) {
     result.purchaseUrl = params.size ? base + "?" + params : base;
   } else {
@@ -998,7 +1000,7 @@ const failure = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, mes
 export const modernVersion = "2026-07-28";
 export const httpVersions = [modernVersion, ...versions.slice(0, 3)];
 export const versionField = "io.modelcontextprotocol/protocolVersion";
-const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.19.0" };
+const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.20.0" };
 const readInstructions = "Read-only Japan financial data previews and unsigned quotes. Never provide credentials or payment signatures.";
 
 export function withDiscovery(handler, serverInfo, instructions, { http = true, checkout = false } = {}) {
@@ -1042,6 +1044,17 @@ export function withDiscovery(handler, serverInfo, instructions, { http = true, 
   };
 }
 
+// Only suggest a locally defined, read-only example. It is never executed here.
+function inputFailure(id, spec, args, message) {
+  const { required, examples } = spec.inputSchema;
+  const example = examples.find(item => item.product === args?.product) ?? examples[0];
+  const data = {
+    tool: spec.name, required, exampleOnly: true, paymentMade: false,
+    example: { ...example, summaryOnly: true },
+  };
+  return { jsonrpc: "2.0", id, error: { code: -32602, message, data } };
+}
+
 export function createSession(request = fetch, { stateless = false } = {}) {
   let ready = stateless;
   return withDiscovery(async function handle({ id, method, params }, modern) {
@@ -1059,9 +1072,9 @@ export function createSession(request = fetch, { stateless = false } = {}) {
     if (!ready && !modern) return failure(id, -32002, "Initialize first");
     if (method === "tools/list") return reply({ tools });
     if (method !== "tools/call") return failure(id, -32601, "Method not found");
-    if (!tools.some(tool => tool.name === params.name) || !isObject(params.arguments)) {
-      return failure(id, -32602, "Expected a known tool with object arguments");
-    }
+    const spec = tools.find(tool => tool.name === params.name);
+    if (!spec) return failure(id, -32602, "Expected a known tool with object arguments");
+    if (!isObject(params.arguments)) return inputFailure(id, spec, null, "Expected an object of arguments.");
     try {
       const action = params.name.slice("japan_finance_".length);
       const { summaryOnly = false, ...args } = params.arguments;
@@ -1088,7 +1101,7 @@ export function createSession(request = fetch, { stateless = false } = {}) {
       }
       return reply({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
     } catch (error) {
-      if (error instanceof InputError) return failure(id, -32602, error.message);
+      if (error instanceof InputError) return inputFailure(id, spec, params.arguments, error.message);
       const text = error instanceof ServiceError ? error.message : "Could not verify the seller response. No payment was made.";
       return reply({ isError: true, content: [{ type: "text", text }] });
     }
