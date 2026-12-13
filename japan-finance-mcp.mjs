@@ -18,7 +18,10 @@ const guidance = "japan-guidance-revision";
 const batch = "japan-guidance-revision-batch";
 const filingCode = /^[0-9][0-9A-Z]{3}$/;
 const filingKinds = ["interim", "annual"];
-const screens = ["revenue-up-profit-down", "revenue-up-profit-up", "revenue-down-profit-up", "revenue-down-profit-down"];
+const screens = [
+  "revenue-up-profit-down", "revenue-up-profit-up", "revenue-down-profit-up", "revenue-down-profit-down",
+  "revenue-up-net-income-down", "revenue-up-net-income-up", "revenue-down-net-income-up", "revenue-down-net-income-down",
+];
 const filingMetrics = ["revenue", "operatingProfit", "profitAttributableToOwners"];
 const maxFilings = 10;
 const reports = ["jgb-curve-change", "jgb-auction-calendar", "japan-fx-reserves", "japan-bond-market-brief", ir, stats, guidance, batch];
@@ -271,9 +274,9 @@ const tools = [
   },
   {
     name: "japan_finance_screen",
-    description: "Screen Japanese stocks for year-over-year changes in revenue and operating profit (増収営業減益). Uses the most recent cataloged EDINET filing per code and kind in a limited pilot. Requires both fiscal dates. Free matching codes and coverage counts. Up to 10 matches include an optional unsigned comparison plan. No wallet access.",
+    description: "Screen Japanese stocks by year-over-year revenue and either operating profit or net income attributable to owners of the parent (増収営業減益・増収最終減益). Uses the most recent cataloged EDINET filing per code and kind in a limited pilot. Requires both fiscal dates. Free matching codes and coverage counts. Up to 10 matches include an optional unsigned comparison plan. No wallet access.",
     inputSchema: { type: "object", properties: {
-      screen: { type: "string", enum: screens, description: "Both comparisons are strict. Flat figures do not match." },
+      screen: { type: "string", enum: screens, description: "Use profit for operating profit, net-income for profit attributable to owners of the parent. Both comparisons are strict. Flat figures do not match." },
       kind: { type: "string", enum: filingKinds },
       periodStart: { type: "string", pattern: datePattern.source, description: "First day of the fiscal period, e.g. 2026-04-01." },
       periodEnd: { type: "string", pattern: datePattern.source, description: "Last day of the fiscal period, e.g. 2026-09-30." },
@@ -417,15 +420,17 @@ function atomic(price) {
 
 // Keep cheaper single-figure checks separate from the approval for a full
 // filing plan. Rebuild the questions locally and ignore remote instructions.
-export function singleFigureChecks(entries) {
+export function singleFigureChecks(entries, preferred) {
   return entries.flatMap(entry => {
     const single = entry.singleFigure;
     if (!single || entry.comparison !== "year_over_year" || !Array.isArray(single.metrics)) return [];
     const { code, docId, periodEnd } = entry;
     const fields = { revenue: "revenue", operating_income: "operatingProfit", net_income: "profitAttributableToOwners" };
     const metrics = Object.keys(fields).filter(id => single.metrics.includes(id) && entry.availableMetrics?.includes(fields[id]));
-    if (!metrics.length || !datePattern.test(periodEnd) || !filingCode.test(code) || !/^S[A-Z0-9]{7}$/.test(docId)) return [];
-    const metric = metrics.includes("operating_income") ? "operating income" : metrics.includes("revenue") ? "revenue" : "net income attributable to owners of the parent";
+    if (!metrics.length || (preferred && !metrics.includes(preferred)) || !datePattern.test(periodEnd) || !filingCode.test(code) || !/^S[A-Z0-9]{7}$/.test(docId)) return [];
+    const selected = preferred ?? (metrics.includes("operating_income") ? "operating_income" : metrics[0]);
+    const metric = selected === "operating_income" ? "operating income"
+      : selected === "revenue" ? "revenue" : "net income attributable to owners of the parent";
     const args = { product: ir, code, docId, period: periodEnd.slice(0, 7), question: "How did consolidated " + metric + " change year over year?" };
     const statusUrl = origin + "/api/jp-data/" + ir + "/status?" + queryFor("status", args);
     const amount = atomic(single.releasePrice);
@@ -591,9 +596,12 @@ async function filingScreen(args, get) {
   const statusUrl = origin + "/api/jp-data/disclosure-watchlist?" + params;
   const data = await (await get(statusUrl, 200)).json();
   const s = data?.screen;
+  const net = screen.includes("-net-income-");
+  const metrics = ["revenue", net ? "profitAttributableToOwners" : "operatingProfit"];
   const count = n => Number.isInteger(n) && n >= 0 && n <= 50;
   check(data?.coverage === "pilot_catalog" && s?.screen === screen && s.kind === kind
     && s.periodStart === periodStart && s.periodEnd === periodEnd && s.comparison === "year_over_year"
+    && Array.isArray(s.metrics) && s.metrics.length === metrics.length && metrics.every((key, i) => key === s.metrics[i])
     && s.scope === "latest_cataloged_filing_per_code_and_kind" && isObject(s.excluded)
     && Array.isArray(s.matchedCodes) && Array.isArray(data.entries) && Array.isArray(data.unavailableCodes));
   const { unavailable, otherPeriod, correction, missingMetric } = s.excluded;
@@ -608,7 +616,7 @@ async function filingScreen(args, get) {
       && filingCode.test(code) && (!codes || codes.includes(code)))
     && data.entries.every((entry, index) => entry?.code === matchedCodes[index] && entry.kind === kind
       && entry.periodStart === periodStart && entry.periodEnd === periodEnd && entry.comparison === "year_over_year"
-      && ["revenue", "operatingProfit"].every(key => entry.availableMetrics?.includes(key))));
+      && Array.isArray(entry.availableMetrics) && metrics.every(key => entry.availableMetrics.includes(key))));
   // Only the concrete matching releases can form a quote. Never forward
   // seller-supplied checkout instructions or accept a partial selection.
   let plan = null;
@@ -617,10 +625,10 @@ async function filingScreen(args, get) {
     check(plan.planId === data.plan?.planId && plan.sameReportingPeriod);
   } else check(data.plan === null);
   return { statusUrl, coverage: "pilot_catalog", screen, kind, periodStart, periodEnd, comparison: "year_over_year",
-    metrics: ["revenue", "operatingProfit"], considered, evaluated, matched, nonMatches, matchedCodes,
+    metrics, considered, evaluated, matched, nonMatches, matchedCodes,
     excluded: { unavailable, otherPeriod, correction, missingMetric }, unavailableCodes: data.unavailableCodes,
     plan, combinedQuote: combinedQuoteFor(plan, data.combinedCheckout),
-    singleFigures: singleFigureChecks(data.entries), paymentMade: false,
+    singleFigures: singleFigureChecks(data.entries, net ? "net_income" : "operating_income"), paymentMade: false,
     nextStep: !evaluated ? "No comparable filings in scope. Check coverage and the fiscal dates."
       : !matched ? "No matches within the evaluated catalog."
       : !plan ? "Select 1–10 matching codes and run this screen again. No subset was chosen."
@@ -930,7 +938,14 @@ function summaryFor(action, args, data) {
     const plan = action === "watchlist" ? data : data.plan;
     if (action === "screen") {
       const { screen, kind, periodStart, periodEnd, considered, evaluated, matched, matchedCodes, excluded } = data;
-      Object.assign(summary, { screen, kind, periodStart, periodEnd, considered, evaluated, matched, matchedCodes, excluded });
+      Object.assign(summary, { screen, kind, periodStart, periodEnd, metrics: data.metrics, considered, evaluated, matched, matchedCodes, excluded });
+      const figures = data.singleFigures;
+      // Keep one-figure prices separate from the optional full-report total.
+      // Only copy validated codes and one common price, never a checkout URL.
+      if (figures.length && figures.every(x => x.releasePrice.amount === figures[0].releasePrice.amount)) {
+        summary.singleFigure = { product: ir, metric: screen.includes("-net-income-") ? "net_income" : "operating_income",
+          eligibleCodes: figures.map(x => x.arguments.code), unitPriceUSDC: figures[0].releasePrice.amount };
+      }
     }
     if (!plan) return { ...summary, comparison: null };
     if (data.combinedQuote) summary.combinedReleaseId = data.combinedQuote.arguments.releaseId;
@@ -983,7 +998,7 @@ const failure = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, mes
 export const modernVersion = "2026-07-28";
 export const httpVersions = [modernVersion, ...versions.slice(0, 3)];
 export const versionField = "io.modelcontextprotocol/protocolVersion";
-const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.18.0" };
+const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.19.0" };
 const readInstructions = "Read-only Japan financial data previews and unsigned quotes. Never provide credentials or payment signatures.";
 
 export function withDiscovery(handler, serverInfo, instructions, { http = true, checkout = false } = {}) {

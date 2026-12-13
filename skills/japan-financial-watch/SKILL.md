@@ -33,6 +33,8 @@ Use `japan_finance_screen` for year-over-year revenue growth and falling operati
 {"summaryOnly":true,"screen":"revenue-up-profit-down","kind":"interim","periodStart":"2026-04-01","periodEnd":"2026-09-30"}
 ```
 
+For rising revenue and declining net income attributable to owners of the parent (増収・最終減益), set `screen` to `revenue-up-net-income-down`. Confirm the returned `metrics`. When one number suffices, check `singleFigure.eligibleCodes` and `singleFigure.unitPriceUSDC`. The separate `totalUSDC` covers the full filings.
+
 Report how many filings were considered, evaluated, excluded and matched in this limited catalog. Zero evaluated means insufficient coverage. For a specified set of one to ten companies use `japan_finance_watchlist`.
 
 ```json

@@ -12,6 +12,8 @@ Which companies grew revenue while operating profit fell in April–September 20
 {"screen":"revenue-up-profit-down","kind":"interim","periodStart":"2026-04-01","periodEnd":"2026-09-30"}
 ```
 
+For **rising sales and falling parent net income** (増収・最終減益), set `screen` to `revenue-up-net-income-down` or [check the same period](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/disclosure-watchlist?screen=revenue-up-net-income-down&kind=interim&periodStart=2026-04-01&periodEnd=2026-09-30). In the full result, `singleFigures` contains one-figure checks for the selected earnings measure where available. Use the matching check’s arguments with `japan_finance_quote` for an unsigned estimate. In summary mode, `singleFigure.unitPriceUSDC` applies to one answer. `totalUSDC` covers the complete filings in the plan.
+
 The screen compares each company's consolidated results with the prior-year column in its latest cataloged EDINET filing of that kind. Change either direction to `up` or `down`. The screen skips other fiscal periods, corrections and missing figures. A flat figure passes neither filter.
 
 Read `evaluated`, `excluded` and `matchedCodes` to understand the limited coverage. Zero evaluated companies means this pilot cannot answer the question. For 1–10 matches, save only the non-null `plan` field to `plan.json`. Recheck for free with `japan-finance-buy --quote-file plan.json`. Each filing comparison costs 0.20 USDC and includes amounts, changes, units and source locations. Review the selected reports and total before approving any purchases.
@@ -87,7 +89,7 @@ Use the [read-only MCP endpoint](https://x402-boj-macro-snapshot.vercel.app/mcp)
 Install the read-only extension from this repository. Review the permissions when prompted.
 
 ```sh
-gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.18.0
+gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.19.0
 gemini mcp list
 ```
 
@@ -158,7 +160,7 @@ For a coverage and price summary with no checkout actions, use the free [researc
 
 ### Optional local client for operators
 
-Use Node.js 22 or newer. Review the source and dependencies of [v1.18.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.18.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.18.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
+Use Node.js 22 or newer. Review the source and dependencies of [v1.19.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.19.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.19.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
 
 Install only the verified local archive. The examples use a local executable and require no credentials for a free check.
 
