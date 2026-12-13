@@ -44,9 +44,11 @@ Use the company name in `code` on the free earnings status endpoint or in `japan
 {"product":"japan-ir-evidence","code":"ホンダ","period":"2026-03","question":"連結営業利益は前年比でどう変わった？"}
 ```
 
-For Toyota, Sony, Nintendo, Honda, DENSO, Recruit, NTT, ITOCHU, Advantest and Tokyo Electron, `consolidatedPeriods` lists verified periods for revenue and operating income. Periods ending in March, June and September 2026 cover twelve, three and six months respectively. Sony reports continuing operations excluding Financial Services. Use `japan_finance_watchlist` with `{"codes":["Toyota","Honda","DENSO"],"kind":"interim"}` for a free comparison plan.
+For Toyota, Sony, Nintendo, Honda, DENSO, Recruit, NTT, ITOCHU, Advantest and Tokyo Electron, `consolidatedPeriods` lists verified periods for revenue and operating income. The default periods ending in March, June and September 2026 cover twelve, three and six months respectively. Sony reports continuing operations excluding Financial Services. Use `japan_finance_watchlist` with `{"codes":["Toyota","Honda","DENSO"],"kind":"interim"}` for a free comparison plan.
 
 日本語・英語の収録済みの企業名を指定できます。決算の確認には `code` と質問を両方渡してください。購入時は、確認結果の証券コードと対象期間を照合し、返された `purchaseUrl` をそのまま使います。銘柄を推測する部分一致検索は行いません。
+
+For July–September 2026 alone, ask “How did consolidated operating income change year over year for July-September 2026 alone?” with `period` set to `2026-09`. Check `periodStart` and `quarterBasis` on the quote. `reported` identifies a figure stated for the quarter. `interim_minus_first_quarter` means the service subtracts the first quarter from the six-month figure for each year using the published amounts in JPY millions.
 
 ## Find a filing from a ticker
 
@@ -69,7 +71,7 @@ Use the [read-only MCP endpoint](https://x402-boj-macro-snapshot.vercel.app/mcp)
 Install the read-only extension from this repository. Review the permissions when prompted.
 
 ```sh
-gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.12.0
+gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.13.0
 gemini mcp list
 ```
 
@@ -122,7 +124,7 @@ For a coverage and price summary with no checkout actions, use the free [researc
 
 ### Optional local client for operators
 
-Use Node.js 22 or newer. Review the source and dependencies of [v1.12.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.12.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.12.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
+Use Node.js 22 or newer. Review the source and dependencies of [v1.13.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.13.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.13.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
 
 Install only the verified local archive. The examples use a local executable and require no credentials for a free check.
 
@@ -140,6 +142,26 @@ Each command returns JSON. Keep signing credentials out of agents, installation 
 ## Compare Japanese companies
 
 Which Japanese car manufacturers and suppliers grew operating profit year over year? Check Toyota, Honda, DENSO, Aisin and Niterra in one free call. Choose the codes you need. Each issuer costs 0.20 USDC, so five reports cost 1.00 USDC. The [free filing sample](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/disclosure-sample) shows how to cite a metric.
+
+### Get a free quote for one payment
+
+For two to ten comparable filings, call `japan_finance_quote` on the read-only MCP server.
+
+```json
+{"product":"disclosure-diff","codes":["Toyota","Honda","DENSO","Aisin","Niterra"],"kind":"interim"}
+```
+
+Review the resolved codes, document IDs, common reporting period, metrics, total price and recipient. A compatible screen or watchlist also returns a `combinedQuote` suggestion. Pass its arguments, including the combined `releaseId`, to reject a changed selection. A summary-only check omits wallet actions.
+
+An installed client can check the same terms without opening a wallet.
+
+```sh
+./node_modules/.bin/japan-finance-buy --product disclosure-diff --codes 7203,7267,6902,7259,5334 --kind interim --wallet-quote --max-spend-usdc 1.00
+```
+
+A saved combined quote can be rechecked with `--quote-file`. It cannot be signed with `--buy`. For an approved purchase, use exactly one of the [wallet options](#quotes-for-agents-with-a-wallet). Check per-payment and daily limits first. Exclude any previously purchased filings before requesting this quote. If payment status is unclear, check the original transaction and keep the original authorization.
+
+### Check a plan for individual payments
 
 ```sh
 ./node_modules/.bin/japan-finance-buy --product disclosure-diff --codes 7203,7267,6902,7259,5334 --kind interim > plan.json

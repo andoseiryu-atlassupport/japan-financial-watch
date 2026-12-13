@@ -130,15 +130,17 @@ function tool(action, description, products, additional = {}) {
 const tools = [
   tool("sample", "Show a free historical example of the response and citations for a supported product. Use this to inspect JSON fields before choosing a report. For Japan earnings PDFs, GDP and CPI, nextSteps links to current coverage.", reports),
   tool("status", "Check current coverage for Japan earnings PDFs (日本株の決算資料), sales or operating income YoY, EDINET filings, corporate guidance revisions, JGB yields, bond auctions, FX reserves, GDP, CPI or labour statistics. For japan-ir-evidence, use code alone to list covered periods and metrics. Add a question for the free release ID, price and evidence check. Use watchlist for several EDINET issuers.", [...reports, filing], fields),
-  tool("quote", "Get unsigned x402 terms and a spending cap for a separate wallet. Also checks Japan bank holidays, domestic JPY T+N dates and month-end calendars. Supply the expected releaseId from status or a filing plan to reject data changes. Read only. Payment requires buyer approval.", [...reports, filing, ...calendars], {
+  tool("quote", "Get unsigned x402 terms and a spending cap for a separate wallet. For one payment covering 2–10 EDINET filings use disclosure-diff, codes and kind. Also checks Japan bank holidays, domestic JPY T+N dates and month-end calendars. Supply the expected releaseId from status or a filing plan to reject data changes. Read only. Payment requires buyer approval.", [...reports, filing, ...calendars], {
     ...fields,
+    codes: { type: "array", items: issuerField, minItems: 2, maxItems: maxFilings, uniqueItems: true,
+      description: "For disclosure-diff use 2–10 companies and an explicit kind for one payment. For the guidance batch use 4–10 supported numeric codes or omit for all." },
     date: { type: "string", pattern: datePattern.source, description: "Bank calendars only. Defaults to today in Tokyo." },
     days: { type: "integer", minimum: 0, maximum: 10, description: "Japan bank settlement date only. Add this many business days after rolling forward. Defaults to 2." },
     releaseId: { type: "string", pattern: releasePattern.source, description: "Optional expected release for reports, excluding bank calendars." },
   }),
   {
     name: "japan_finance_watchlist",
-    description: "Compare Japanese stocks using EDINET filings (有価証券報告書・半期報告書). Check 1–10 codes for free. See reporting periods, available earnings metrics, filing IDs and total Base USDC cost before buying. For a single figure use japan_finance_status with product japan-ir-evidence, code, docId and a question. This tool cannot pay.",
+    description: "Compare Japanese stocks using EDINET filings (有価証券報告書・半期報告書). Check 1–10 codes for free. For 2–10 comparable reports, japan_finance_quote accepts codes and kind for a single payment. See reporting periods, available earnings metrics, filing IDs and total Base USDC cost before buying. For a single figure use japan_finance_status with product japan-ir-evidence, code, docId and a question. This tool cannot pay.",
     inputSchema: { type: "object", properties: {
       codes: { type: "array", items: issuerField, minItems: 1, maxItems: maxFilings,
         uniqueItems: true, description: "Tokyo tickers or covered names such as Toyota, Honda and デンソー. Resolved codes appear in request URLs." },
@@ -343,6 +345,65 @@ export function watchlistPlan(args, data) {
     : "Some filings are unavailable. No purchase is enabled. Revise your selection and check again." };
 }
 
+// The separate-purchase plan is a saved approval file. Keep it byte-for-byte
+// compatible. Derive the optional one-payment quote from the verified rows.
+// The seller never supplies a URL, tool, fee or release to follow unchecked.
+function combinedFiling(plan, order) {
+  if (!plan?.complete || plan.entries.length < 2 || !plan.sameReportingPeriod ||
+      !plan.commonMetrics.length || !order || plan.entries[0].comparison !== "year_over_year") return;
+  const { kind, periodStart, periodEnd } = plan.entries[0];
+  const { codes } = plan.selection;
+  const releases = plan.entries.map(({ code, releaseId }) => ({ code, releaseId }));
+  const { price } = order;
+  const amount = plan.totalAtomicAmount;
+  check(atomic(price) === amount && price.amount === plan.totalUSDC && price.atomicAmount === amount
+    && price.asset?.toLowerCase() === usdc && price.payTo?.toLowerCase() === seller);
+  const releaseId = createHash("sha256").update(JSON.stringify({
+    purpose: "disclosure-diff/combined/v1", kind, releases, network, asset: price.asset, payTo: seller, amount,
+  })).digest("hex").slice(0, 32);
+  const statusUrl = watchlistUrl({ codes, kind });
+  const purchaseUrl = origin + "/api/jp-data/disclosure-watchlist/checkout?"
+    + new URLSearchParams({ codes: codes.join(","), kind, releaseId });
+  check(order.product === filing && order.mode === "combined" && order.kind === kind
+    && order.periodStart === periodStart && order.periodEnd === periodEnd
+    && order.unitPriceUSDC === "0.20" && order.quantity === codes.length
+    && order.payments === 1 && order.requiresBuyerApproval === true
+    && order.statusUrl === statusUrl && order.purchaseUrl === purchaseUrl && order.releaseId === releaseId
+    && Array.isArray(order.releases) && order.releases.length === releases.length
+    && releases.every((row, i) => order.releases[i]?.releaseId === row.releaseId && order.releases[i].code === row.code)
+    && Array.isArray(order.commonMetrics) && order.commonMetrics.length === plan.commonMetrics.length
+    && plan.commonMetrics.every(key => order.commonMetrics.includes(key)));
+  return { product: filing, mode: "combined", kind, codes, periodStart, periodEnd, releaseId,
+    filings: plan.entries.map(({ code, docId, releaseId }) => ({ code, docId, releaseId })),
+    commonMetrics: plan.commonMetrics, quantity: codes.length, payments: 1, requiresBuyerApproval: true,
+    statusUrl, purchaseUrl, releasePrice: { currency: "USDC", network, amount: plan.totalUSDC } };
+}
+
+function combinedQuoteFor(plan, order) {
+  const combined = combinedFiling(plan, order);
+  if (!combined) return;
+  const { product, codes, kind, releaseId } = combined;
+  return { tool: "japan_finance_quote", arguments: { product, codes, kind, releaseId },
+    totalUSDC: plan.totalUSDC, payments: 1, paymentMade: false,
+    note: "Free check for a single payment covering the selected filings. Choose only one route. Already purchased filings are not credited." };
+}
+
+async function filingQuote(args, get) {
+  const { codes, kind, releaseId } = args;
+  validate("For one EDINET quote use 2–10 distinct codes, kind and an optional combined releaseId.",
+    Object.keys(args).every(key => ["product", "codes", "kind", "releaseId"].includes(key))
+    && Array.isArray(codes) && codes.length >= 2 && filingKinds.includes(kind)
+    && (releaseId === undefined || (typeof releaseId === "string" && releasePattern.test(releaseId))));
+  const selection = watchlistQuery({ codes, kind });
+  const data = await (await get(watchlistUrl(selection), 200)).json();
+  const plan = watchlistPlan(selection, data);
+  const result = combinedFiling(plan, data.combinedCheckout);
+  if (!result) throw new ServiceError("No complete comparison for these codes and period. Check japan_finance_watchlist. No payment was made.");
+  if (releaseId && releaseId !== result.releaseId) throw new ServiceError("Release changed. Refresh the watchlist.");
+  return walletQuote(args, { ...result, paymentMade: false,
+    note: "One charge for all these filings. Confirm the full amount and wallet limits before approval. Do not buy individual reports as well." }, get, plan);
+}
+
 async function filingScreen(args, get) {
   const { screen, kind, periodStart, periodEnd, codes } = args;
   const duration = typeof periodStart === "string" && typeof periodEnd === "string"
@@ -385,7 +446,8 @@ async function filingScreen(args, get) {
   return { statusUrl, coverage: "pilot_catalog", screen, kind, periodStart, periodEnd, comparison: "year_over_year",
     metrics: ["revenue", "operatingProfit"], considered, evaluated, matched, nonMatches, matchedCodes,
     excluded: { unavailable, otherPeriod, correction, missingMetric }, unavailableCodes: data.unavailableCodes,
-    plan, singleFigures: singleFigureChecks(data.entries), paymentMade: false,
+    plan, combinedQuote: combinedQuoteFor(plan, data.combinedCheckout),
+    singleFigures: singleFigureChecks(data.entries), paymentMade: false,
     nextStep: !evaluated ? "No comparable filings in scope. Check coverage and the fiscal dates."
       : !matched ? "No matches within the evaluated catalog."
       : !plan ? "Select 1–10 matching codes and run this screen again. No subset was chosen."
@@ -433,8 +495,11 @@ async function lookup(action, args, request) {
   if (action === "watchlist") {
     const selection = watchlistQuery(args);
     const data = await (await get(watchlistUrl(selection), 200)).json();
-    return { ...watchlistPlan(selection, data), singleFigures: singleFigureChecks(data.entries) };
+    const plan = watchlistPlan(selection, data);
+    return { ...plan, combinedQuote: combinedQuoteFor(plan, data.combinedCheckout),
+      singleFigures: singleFigureChecks(data.entries) };
   }
+  if (action === "quote" && args.product === filing && args.codes !== undefined) return filingQuote(args, get);
   let params = queryFor(action, args);
   const base = origin + "/api/jp-data/" + args.product;
   if (action === "sample") {
@@ -479,6 +544,14 @@ async function lookup(action, args, request) {
         && data.consolidatedPeriods.length <= 100 && data.consolidatedPeriods.every(p => typeof p === "string" && /^20\d{2}-(03|06|09|12)$/.test(p)));
       result.consolidatedPeriods = data.consolidatedPeriods;
     }
+    if (args.product === ir && Array.isArray(data.availableFacts) && data.availableFacts.some(f => f?.quarterBasis !== undefined)) {
+      const basis = data.availableFacts[0]?.quarterBasis;
+      check(!args.docId && data.code === args.code && data.period === "2026-09"
+        && data.periodStart === "2026-07-01" && data.periodEnd === "2026-09-30"
+        && ["reported", "interim_minus_first_quarter"].includes(basis)
+        && data.availableFacts.every(f => f?.quarterBasis === basis));
+      result.quarterBasis = basis;
+    }
     const pinned = pinFilingQuery(args, data);
     if (pinned !== args) {
       check(data.coverage === "pilot_catalog");
@@ -507,6 +580,10 @@ async function lookup(action, args, request) {
     result.purchaseUrl = target.href;
     if (action === "status") return result;
   }
+  return walletQuote(args, result, get);
+}
+
+async function walletQuote(args, result, get, combinedPlan) {
   const response = await get(result.purchaseUrl, 402);
   const header = response.headers.get("PAYMENT-REQUIRED");
   check(header);
@@ -520,9 +597,17 @@ async function lookup(action, args, request) {
     && terms.asset?.toLowerCase() === usdc && terms.payTo?.toLowerCase() === seller
     && body.price.atomicAmount === amount && body.price.asset?.toLowerCase() === usdc && body.price.payTo?.toLowerCase() === seller
     && (!result.releasePrice || atomic(result.releasePrice) === amount));
+  if (args.product === ir && (result.quarterBasis || body.quarterBasis !== undefined)) {
+    check(result.quarterBasis && result.quarterBasis === body.quarterBasis && body.code === args.code
+      && body.releaseId === result.releaseId && body.periodStart === result.periodStart && body.periodEnd === result.periodEnd);
+  }
   if (args.product === ir && args.docId) {
     check(body.code === args.code && body.docId === args.docId && body.periodEnd === result.periodEnd
       && body.releaseId === result.releaseId && body.source === "EDINET");
+  }
+  if (combinedPlan) {
+    const confirmed = combinedFiling(combinedPlan, body);
+    check(confirmed?.releaseId === result.releaseId && body.purchaseMode === "pinned" && !body.priceTrial);
   }
   if (body.priceTrial) {
     const { endsAt, regularPriceUSDC } = body.priceTrial;
@@ -530,7 +615,7 @@ async function lookup(action, args, request) {
     atomic({ amount: regularPriceUSDC, currency: "USDC", network });
     result.priceTrial = { endsAt, regularPriceUSDC };
   }
-  if ([ir, stats, filing, guidance, batch].includes(args.product)) {
+  if (!combinedPlan && [ir, stats, filing, guidance, batch].includes(args.product)) {
     result.directCheckout = {
       packageUrl: origin + "/japan-financial-watch.tgz", command: "japan-finance-buy",
       releasePage: "https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases",
@@ -571,6 +656,7 @@ function summaryFor(action, args, data) {
       Object.assign(summary, { screen, kind, periodStart, periodEnd, considered, evaluated, matched, matchedCodes, excluded });
     }
     if (!plan) return { ...summary, comparison: null };
+    if (data.combinedQuote) summary.combinedReleaseId = data.combinedQuote.arguments.releaseId;
     return { ...summary, complete: plan.complete, unavailableCodes: plan.unavailableCodes,
       sameReportingPeriod: plan.sameReportingPeriod, commonMetrics: plan.commonMetrics,
       totalUSDC: plan.totalUSDC, network, entries: plan.entries.map(item => {
@@ -588,10 +674,15 @@ function summaryFor(action, args, data) {
   if (action === "status" && !available) return { ...summary, ...context, available };
   const price = { amount: data.releasePrice.amount, currency: "USDC", network };
   const result = { ...summary, ...context, ...release, available, releasePrice: price };
+  if (product === filing && data.mode === "combined") {
+    const { codes, mode, filings, periodStart, periodEnd, commonMetrics, payments, quantity } = data;
+    Object.assign(result, { codes, mode, filings, periodStart, periodEnd, commonMetrics, payments, quantity });
+  }
   if (product === ir) {
     check(data.code === code && reportDay(data.periodEnd) && data.period === data.periodEnd.slice(0, 7)
       && (!args.period || args.period === "latest" || data.period === args.period));
     Object.assign(result, { period: data.period, periodEnd: data.periodEnd });
+    if (data.quarterBasis) Object.assign(result, { periodStart: data.periodStart, quarterBasis: data.quarterBasis });
   }
   if (product === ir && data.source === "EDINET") {
     Object.assign(result, { source: "EDINET", coverage: "pilot_catalog", docId: data.docId });
@@ -611,7 +702,7 @@ const failure = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, mes
 export const modernVersion = "2026-07-28";
 export const httpVersions = [modernVersion, ...versions.slice(0, 3)];
 export const versionField = "io.modelcontextprotocol/protocolVersion";
-const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.12.0" };
+const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.13.0" };
 const readInstructions = "Read-only Japan financial data previews and unsigned quotes. Never provide credentials or payment signatures.";
 
 export function withDiscovery(handler, serverInfo, instructions, { http = true, checkout = false } = {}) {
@@ -682,7 +773,8 @@ export function createSession(request = fetch, { stateless = false } = {}) {
       if (args.code !== undefined && [ir, filing, guidance].includes(args.product)) {
         args.code = tokyoIssuer(args.code);
       }
-      if (Array.isArray(args.codes) && (action === "watchlist" || action === "screen")) {
+      if (Array.isArray(args.codes) && (action === "watchlist" || action === "screen" ||
+          (action === "quote" && args.product === filing))) {
         args.codes = args.codes.map(tokyoIssuer);
       }
       const data = await lookup(action, args, request);
@@ -692,9 +784,10 @@ export function createSession(request = fetch, { stateless = false } = {}) {
       }
       // Existing buyers save the unmodified watchlist plan as a quote file.
       if (params.name === "japan_finance_watchlist") {
-        const { singleFigures, ...plan } = data;
+        const { singleFigures, combinedQuote, ...plan } = data;
         const content = [{ type: "text", text: JSON.stringify(plan) }];
         if (singleFigures.length) content.push({ type: "text", text: JSON.stringify({ singleFigures }) });
+        if (combinedQuote) content.push({ type: "text", text: JSON.stringify({ combinedQuote }) });
         return reply({ content, structuredContent: plan });
       }
       return reply({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });

@@ -36,10 +36,12 @@ const help = [
   "japan-finance-buy --product disclosure-diff --code 7203 --kind interim",
   "japan-finance-buy --product disclosure-diff --codes 7203,7267,6902 --kind interim",
   "japan-finance-buy --quote-file quote.json",
+  "japan-finance-buy --product disclosure-diff --codes 7203,7267 --kind interim --wallet-quote",
+  "--wallet-quote verifies a single charge for a separate wallet. It never signs and cannot be used with --buy.",
   "The default is a free unsigned quote. Questions appear in URLs. Use public information only.",
   "To pay, set X402_BUYER_PRIVATE_KEY locally and append --buy --release-id ID --max-spend-usdc AMOUNT.",
   "For a multi-filing EDINET plan use --quote-file FILE --buy --plan-id ID --max-spend-usdc TOTAL only after approval.",
-  "EDINET reports settle separately. --resume recovers pending signatures only. Re-run the approved plan to finish unsent items.",
+  "The local buyer settles EDINET reports separately. --resume recovers pending signatures only. Re-run the approved plan to finish unsent items.",
   "For an interrupted purchase repeat the same arguments with --resume, wallet and state directory.",
   "Preserve X402_BUYER_STATE_DIR (default ~/.x402-japan-finance) to avoid duplicate payments.",
 ].join("\n");
@@ -128,6 +130,11 @@ async function importQuote(path) {
     requireThat(info.isFile() && info.size <= 1024 * 1024);
     const file = JSON.parse((await readFile(path, "utf8")).replace(/^\uFEFF/, ""));
     const quote = file.result?.structuredContent ?? file.structuredContent ?? file;
+    if (quote.product === filing && quote.mode === "combined") {
+      requireThat(quote.unsigned === true && quote.paymentMade === false && typeof quote.releaseId === "string"
+        && /^[a-f0-9]{32}$/.test(quote.releaseId));
+      return { walletQuote: quote };
+    }
     if (quote.product === filing && (quote.entries || quote.selection)) {
       const plan = watchlistPlan(quote.selection, quote);
       requireThat(isDeepStrictEqual(plan, quote));
@@ -140,6 +147,25 @@ async function importQuote(path) {
   } catch {
     throw new CheckoutError("Invalid --quote-file. Save an unsigned japan_finance_quote, japan_finance_watchlist or free CLI result.");
   }
+}
+
+// This path only verifies a single grouped quote for a separate wallet.
+// Never convert it to a sequence of local debits or open signing state.
+async function combinedWalletQuote(args, expected, releaseId, budget, request) {
+  const { product, codes, kind } = expected ?? { ...args, codes: args.codes?.split(",") };
+  requireThat(product === filing && Array.isArray(codes) && codes.length >= 2 && codes.length <= 10
+    && codes.every(code => typeof code === "string" && tokyoIssuer(code))
+    && ["annual", "interim"].includes(kind)
+    && Object.keys(args).every(key => ["product", "codes", "kind"].includes(key))
+    && (releaseId === undefined || /^[a-f0-9]{32}$/.test(releaseId)),
+    "Use --wallet-quote with disclosure-diff, 2–10 --codes and --kind interim or annual.");
+  const amount = BigInt(codes.length) * 200000n;
+  requireThat(budget === undefined || amount <= budget, "Combined price exceeds --max-spend-usdc.");
+  const { quote } = await liveQuote({ product, codes, kind }, releaseId ?? expected?.releaseId, request);
+  requireThat(quote.mode === "combined" && quote.atomicAmount === String(amount) && quote.payments === 1
+    && quote.unsigned && quote.paymentMade === false && quote.requiresBuyerApproval
+    && (!expected || isDeepStrictEqual(quote, expected)), "Combined quote changed. Verify a fresh selection.");
+  return quote;
 }
 
 async function liveQuote(query, releaseId, fetchQuote) {
@@ -404,7 +430,7 @@ export async function runJapanFinanceBuy(argv, { request = fetch, env = process.
       "codes", "kind", "plan-id", "doc-id"];
     parsed = parseArgs({ args: argv, tokens: true, options: {
       ...Object.fromEntries(strings.map(name => [name, { type: "string" }])),
-      buy: { type: "boolean" }, resume: { type: "boolean" }, help: { type: "boolean", short: "h" },
+      "wallet-quote": { type: "boolean" }, buy: { type: "boolean" }, resume: { type: "boolean" }, help: { type: "boolean", short: "h" },
     } });
   } catch {
     throw new CheckoutError("Invalid arguments. See --help. Never pass wallet keys as arguments.");
@@ -413,12 +439,17 @@ export async function runJapanFinanceBuy(argv, { request = fetch, env = process.
   requireThat(tokens.length === Object.keys(values).length, "Do not repeat options.");
   if (values.help) return help;
   const { buy, resume, "quote-file": file, "release-id": releaseId, "plan-id": planId, "max-spend-usdc": cap,
-    "doc-id": docId, ...args } = values;
+    "doc-id": docId, "wallet-quote": walletQuote, ...args } = values;
   if (docId !== undefined) args.docId = docId;
   requireThat(file === undefined || (file && !Object.keys(args).length), "Use either --quote-file or product arguments.");
   requireThat(!resume || buy, "--resume requires --buy.");
   const budget = cap === undefined ? undefined : atomic(cap);
   const imported = file ? await importQuote(file) : null;
+  if (walletQuote || imported?.walletQuote) {
+    requireThat(!buy && !resume && planId === undefined && (!file || imported?.walletQuote),
+      "A combined wallet quote cannot sign, resume or approve a plan. Use one approved wallet route only.");
+    return combinedWalletQuote(args, imported?.walletQuote, releaseId, budget, request);
+  }
   if ((args.product === filing && args.code === undefined) || imported?.plan) {
     requireThat(releaseId === undefined && Object.keys(args).every(key => ["product", "codes", "kind"].includes(key)),
       "Use --codes, optional --kind, or an approved EDINET plan file.");
