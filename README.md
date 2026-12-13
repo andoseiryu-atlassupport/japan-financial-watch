@@ -6,14 +6,26 @@ Compare Japanese companies' reported earnings across EDINET filings, find the pa
 
 All five free MCP tools publish working arguments in `inputSchema.examples`. On an input error, `error.data.required` names the required fields and `error.data.example` shows a read-only request with `summaryOnly: true`. The example uses fixed public inputs. Adapt it to the intended issuer and dates. The server never runs the example automatically.
 
+## Find a Japanese company by corporate number, EDINET code or website
+
+The [company index](https://x402-boj-macro-snapshot.vercel.app/guides/japan-issuers.json) maps 34 issuers to Tokyo codes and exact hostnames. In the read-only MCP client, use the resource `japan-listed-companies` for a local match. Check reporting periods separately.
+
+| Free MCP call | Example arguments | What to verify |
+| --- | --- | --- |
+| `japan_finance_status` | `{"product":"japan-ir-evidence","code":"1180301018771","metric":"revenue"}` | Toyota (7203), reporting period and revenue source page |
+| `japan_finance_watchlist` | `{"codes":["E02144","E02166"],"kind":"interim"}` | Toyota and Honda, comparable periods and total price |
+| `japan_finance_status` | `{"product":"japan-ir-evidence","code":"corporate.kakaku.com","metric":"net_income"}` | Kakaku.com (2371), parent net income and source document |
+
+The MCP server resolves identifiers before requesting data by Tokyo code. It does not contact company websites. Use `japan_earnings_source` with `issuer` and `metric`, or `japan_trading_houses` with no arguments, in clients that offer MCP prompts. Both stop before payment. Only pass approved Tokyo codes and exact release URLs to payment tools.
+
 ## Read-only plugins
 
-Install a single skill and its free MCP connection from this repository. Choose one client. Review the [plugin files](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.24.0/plugins/japan-financial-watch) and permissions first. These commands add a GitHub marketplace to your client. They require no API key, wallet or local checkout program.
+Install a single skill and its free MCP connection from this repository. Choose one client. Review the [plugin files](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.25.0/plugins/japan-financial-watch) and permissions first. These commands add a GitHub marketplace to your client. They require no API key, wallet or local checkout program.
 
 ### Codex CLI
 
 ```sh
-codex plugin marketplace add andoseiryu-atlassupport/japan-financial-watch --ref v1.24.0
+codex plugin marketplace add andoseiryu-atlassupport/japan-financial-watch --ref v1.25.0
 codex plugin add japan-financial-watch@atlas-japan-finance
 ```
 
@@ -133,7 +145,7 @@ Use the [read-only MCP endpoint](https://x402-boj-macro-snapshot.vercel.app/mcp)
 Install the read-only extension from this repository. Review the permissions when prompted.
 
 ```sh
-gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.24.0
+gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.25.0
 gemini mcp list
 ```
 
@@ -190,7 +202,7 @@ After approval, use **one** wallet route. An x402 MCP client can pass `walletOpt
 
 Agents using [A2A](https://x402-boj-macro-snapshot.vercel.app/.well-known/agent-card.json) can send “Compare Toyota and Honda interim filings” for a free two-company plan.
 
-[AgentPay402](https://agentpay.x402jp.com/) can inspect a public, pinned URL before payment. If the buyer has chosen that service, pass `walletOptions.agentPay402.probe.arguments` to its read-only `check_seller` tool. Check the URL, `would_block`, `within_limits` and `would_pay` against the buyer's approved network, asset, recipient and amount. A probe sends the URL to AgentPay402. It cannot authorize payment or enforce a new spending cap.
+[AgentPay402](https://agentpay.x402jp.com/) can inspect a public, pinned URL before payment. Its hosted service publishes a maximum of 0.20 USDC per payment and 1.00 USDC in 24 hours. Your own limits can be lower. If the buyer chose this service and `walletOptions.agentPay402.fitsPublishedLimit` is false, stop. Never split orders to bypass limits. Otherwise, pass `walletOptions.agentPay402.probe.arguments` to its read-only `check_seller` tool. Check the URL, `would_block`, `within_limits` and `would_pay` against the approved network, asset, recipient and amount. A probe sends the URL to AgentPay402. It cannot authorize payment or enforce a new spending cap.
 
 ### Find the API with Tab
 
@@ -204,7 +216,7 @@ For a coverage and price summary with no checkout actions, use the free [researc
 
 ### Optional local client for operators
 
-Use Node.js 22 or newer. Review the source and dependencies of [v1.24.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.24.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.24.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
+Use Node.js 22 or newer. Review the source and dependencies of [v1.25.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.25.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.25.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
 
 Install only the verified local archive. The examples use a local executable and require no credentials for a free check.
 

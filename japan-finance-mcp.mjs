@@ -114,6 +114,112 @@ export const issuerField = Object.freeze({
   description: "Tokyo code (7203.T, 285A), name (Toyota, ソニー) or NYSE:TM, NYSE:HMC, NYSE:SONY for the issuer's yen figures. Verify the Tokyo code and period.",
 });
 
+// Offline cross-check for research calls only. The HTTP checkout and release
+// digest continue to use Tokyo codes. Tests reconcile every entry with the
+// EDINET snapshot and official website allowlist on each release.
+const companyKeys = new Map();
+const companyRows = [
+  ["2371", "9011001065997", "E05350", "corporate.kakaku.com"],
+  ["285A", "8010401144206", "E35948", "www.kioxia-holdings.com"],
+  ["4194", "6011001132222", "E36484", "www.visional.inc"],
+  ["4568", "1010001095640", "E00984", "www.daiichisankyo.co.jp"],
+  ["5334", "3180001010845", "E01136", "www.niterragroup.com"],
+  ["6098", "5010001060426", "E07801", "recruit-holdings.com"],
+  ["6146", "6010801007501", "E01506", "www.disco.co.jp"],
+  ["6501", "7010001008844", "E01737", "www.hitachi.com"],
+  ["6532", "7010401111553", "E32549", "www.baycurrent.co.jp"],
+  ["6535", "4011001059087", "E32687", "www.i-mobile.co.jp"],
+  ["6622", "6120001056461", "E01750", "www.daihen.co.jp"],
+  ["6701", "7010401022916", "E01765", "jpn.nec.com", "www.nec.com"],
+  ["6702", "1020001071491", "E01766", "global.fujitsu"],
+  ["6758", "5010401067252", "E01777", "www.sony.com"],
+  ["6778", "2012801000217", "E02342", "www.artiza.co.jp"],
+  ["6857", "9011601000379", "E01950", "www.advantest.com"],
+  ["6861", "4120001051530", "E01967", "www.keyence.co.jp"],
+  ["6902", "9180301014251", "E01892", "www.denso.com"],
+  ["7011", "8010401050387", "E02126", "www.mhi.com"],
+  ["7203", "1180301018771", "E02144", "global.toyota"],
+  ["7259", "6180301013611", "E01593", "www.aisin.com"],
+  ["7267", "6010401027577", "E02166", "global.honda"],
+  ["7974", "1130001011420", "E02367", "www.nintendo.co.jp"],
+  ["8001", "7120001077358", "E02497", "www.itochu.co.jp"],
+  ["8002", "9010001008776", "E02498", "www.marubeni.com"],
+  ["8031", "1010001008767", "E02513", "www.mitsui.com"],
+  ["8035", "4010401020757", "E02652", "www.tel.co.jp"],
+  ["8053", "1010001008692", "E02528", "www.sumitomocorp.com"],
+  ["8058", "5010001008771", "E02529", "www.mitsubishicorp.com"],
+  ["9022", "3180001031569", "E04149", "jr-central.co.jp", "company.jr-central.co.jp"],
+  ["9432", "7010001065142", "E04430", "group.ntt"],
+  ["9602", "3010001008708", "E04583", "www.toho.co.jp"],
+  ["9715", "3011001041302", "E04837", "www.transcosmos.com", "www.trans-cosmos.co.jp"],
+  ["9984", "1010401056795", "E02778", "group.softbank"],
+].map(([code, corporateNumber, edinetCode, ...hosts]) => {
+  const domains = [...new Set(hosts.flatMap(host => [host, host.replace(/^www\./, "")]))];
+  for (const key of [corporateNumber, edinetCode.toLowerCase(), ...domains]) {
+    if (companyKeys.has(key) || (issuerNames.has(key) && issuerNames.get(key) !== code)) {
+      throw new Error("Ambiguous issuer identifier");
+    }
+    companyKeys.set(key, code);
+  }
+  return { code, names: issuerAliases.get(code), corporateNumber, edinetCode, domains };
+});
+
+export function researchIssuer(value) {
+  if (typeof value === "string" && /^[a-zA-Z0-9.-]{1,64}$/.test(value)) {
+    const code = companyKeys.get(value.toLowerCase());
+    if (code) return code;
+  }
+  return tokyoIssuer(value);
+}
+
+const companyResource = {
+  uri: origin + "/guides/japan-issuers.json", name: "japan-listed-companies", title: "Japan filing coverage | 日本株の収録企業",
+  description: "Match 34 Japanese issuers to Tokyo codes, corporate numbers (法人番号), EDINET codes and verified hosts. Free identity reference. Reporting periods vary by issuer.",
+  mimeType: "application/json",
+};
+
+export const companyDirectory = JSON.stringify({
+  checkedOn: "2026-12-13", coverage: "pilot_catalog",
+  credit: "Japan Financial Watch matched and normalized selected FSA EDINET records with data from Code for Fukui and checked company websites.",
+  sources: ["https://disclosure2.edinet-fsa.go.jp/weee0010.aspx", "https://github.com/code4fukui/EDINET"],
+  sourceTerms: "https://www.digital.go.jp/resources/open_data/public_data_license_v1.0",
+  lookup: origin + "/api/jp-data/japan-ir-evidence/status?corporateNumber=1180301018771",
+  lookupTool: { name: "japan_finance_status", arguments: { product: ir, code: "7203" } },
+  compareTool: { name: "japan_finance_watchlist", arguments: { codes: ["7203", "7267"], kind: "interim" } },
+  issuers: companyRows,
+});
+
+const companyPrompts = [
+  { name: "japan_earnings_source", title: "Find a Japanese earnings PDF | 決算資料の出典を確認",
+    description: "Find the covered period and source page for one consolidated year-over-year figure. No purchase.",
+    arguments: [
+      { name: "issuer", required: true, description: "Tokyo code, company name, 13-digit corporate number, EDINET filer code or exact company host." },
+      { name: "metric", required: true, description: "revenue, operating_income or net_income" },
+    ] },
+  { name: "japan_trading_houses", title: "Compare five trading houses | 五大商社の半期決算",
+    description: "Check comparability and the total cost of five interim EDINET reports. No purchase.", arguments: [] },
+];
+
+function companyPrompt(name, args) {
+  if (!isObject(args)) return;
+  if (name === "japan_earnings_source" && Object.keys(args).length === 2 &&
+      Object.hasOwn(args, "issuer") && Object.hasOwn(args, "metric") && fields.metric.enum.includes(args.metric)) {
+    const code = researchIssuer(args.issuer);
+    if (!issuerAliases.has(code)) return;
+    return "For " + code + ", call japan_finance_status with " +
+      JSON.stringify({ product: ir, code, metric: args.metric }) +
+      ". Show the covered reporting period, source page and price if available. Distinguish the prior-year period. Do not infer figures from the preview. Stop before payment.";
+  }
+  if (name === "japan_trading_houses" && !Object.keys(args).length) {
+    return 'Compare the interim EDINET coverage for Japan’s five trading houses with japan_finance_watchlist ' +
+      '{"codes":["8001","8002","8031","8053","8058"],"kind":"interim"}. Show the issuers, periods, shared metrics and total USDC. ' +
+      "Explain any exclusions. If all five are comparable, check one unsigned combined quote with japan_finance_quote. Stop before payment.";
+  }
+}
+
+const researchIssuerField = { ...issuerField, description: issuerField.description +
+  " Also accepts a covered corporate number (法人番号), EDINET filer code or exact company host such as global.toyota." };
+
 // One unambiguous bottom-line metric, shared by the preflight and local
 // clients. This is not permission to replace a buyer-selected filing.
 export function asksForNetIncome(question) {
@@ -165,8 +271,8 @@ function validStatsPeriod(id, value) {
   return typeof value === "string" && statsPeriod.test(value) && value.includes("Q") === id.startsWith("real-gdp-");
 }
 const fields = {
-  code: { ...issuerField, description: issuerField.description + " Use docId for an exact EDINET filing. Issuer PDFs and single guidance cover " + codes.join(", ") + "." },
-  codes: { type: "array", items: issuerField, minItems: 1, maxItems: 10, uniqueItems: true,
+  code: { ...researchIssuerField, description: researchIssuerField.description + " Use docId for an exact EDINET filing. Issuer PDFs and single guidance cover " + codes.join(", ") + "." },
+  codes: { type: "array", items: researchIssuerField, minItems: 1, maxItems: 10, uniqueItems: true,
     description: "For IR announcements choose 1–10 tracked companies. For the guidance batch use 4–10 numeric codes. Omit for all tracked companies." },
   category: { type: "string", enum: irCategories, description: "IR announcement search only. Omit for all categories." },
   since: { type: "string", pattern: datePattern.source, description: "IR announcements from this date in Japan, inclusive." },
@@ -271,7 +377,7 @@ const tools = [
     description: "Match 1–10 chosen Japanese stocks to EDINET filings (有価証券報告書・半期報告書). Compare periods and metric coverage, then choose reports for japan_finance_quote. Free one-time lookup. No alerts or saved list.",
     inputSchema: { type: "object", examples: [{ codes: ["7203", "7267"], kind: "interim" },
       { codes: ["8001", "8002", "8031", "8053", "8058"], kind: "interim" }], properties: {
-      codes: { type: "array", items: issuerField, minItems: 1, maxItems: maxFilings,
+      codes: { type: "array", items: researchIssuerField, minItems: 1, maxItems: maxFilings,
         uniqueItems: true, description: "Issuers to compare. Japan's five trading houses (五大商社) are 8001, 8002, 8031, 8053 and 8058." },
       kind: { type: "string", enum: filingKinds, description: "Annual or interim. Omit for the latest available filing of either kind." },
     }, required: ["codes"], additionalProperties: false },
@@ -287,7 +393,7 @@ const tools = [
       kind: { type: "string", enum: filingKinds, description: "Choose annual or interim filings for this fiscal period." },
       periodStart: { type: "string", pattern: datePattern.source, description: "First day of the fiscal period, e.g. 2026-04-01." },
       periodEnd: { type: "string", pattern: datePattern.source, description: "Last day of the fiscal period, e.g. 2026-09-30." },
-      codes: { type: "array", items: issuerField, minItems: 1, maxItems: maxFilings,
+      codes: { type: "array", items: researchIssuerField, minItems: 1, maxItems: maxFilings,
         uniqueItems: true, description: "Optional 1–10 public codes or covered company names. Omit to screen the catalog." },
     }, required: ["screen", "kind", "periodStart", "periodEnd"], additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -934,6 +1040,10 @@ async function walletQuote(args, result, get, combinedPlan) {
       ceilingUSDC: body.price.amount, scheme: "exact", readLiveSchema: true,
     },
     agentPay402: { inspectOnly: true,
+      ...(BigInt(amount) > 200000n && {
+        fitsPublishedLimit: false, publishedMaxUSDC: "0.20", source: "https://agentpay.x402jp.com/",
+        note: "Above the hosted per-payment limit. Stop if this is the chosen wallet. Never split a purchase to bypass a limit.",
+      }),
       probe: { tool: "check_seller", arguments: { url: result.purchaseUrl, method: "GET" } } },
     mcpX402: { server: origin + "/mcp/x402", tool: "japan_finance_buy",
       arguments: { product: args.product, purchaseUrl: result.purchaseUrl, amountAtomic: amount } },
@@ -1032,7 +1142,7 @@ const failure = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, mes
 export const modernVersion = "2026-07-28";
 export const httpVersions = [modernVersion, ...versions.slice(0, 3)];
 export const versionField = "io.modelcontextprotocol/protocolVersion";
-const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.24.0" };
+const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.25.0" };
 const readInstructions = "Read-only Japan financial data. Choose sample for examples, status for one release, watchlist for known issuers or screen for filter matches. Use quote for unsigned terms. Never provide credentials or payment signatures.";
 
 export function withDiscovery(handler, serverInfo, instructions, { http = true, checkout = false } = {}) {
@@ -1065,10 +1175,11 @@ export function withDiscovery(handler, serverInfo, instructions, { http = true, 
     }
     if (method === "initialize" || method === "ping") return failure(id, -32601, "Use server/discover");
     const reply = method === "server/discover"
-      ? { jsonrpc: "2.0", id, result: { supportedVersions: supported, capabilities: { tools: {} }, instructions } }
+      ? { jsonrpc: "2.0", id, result: { supportedVersions: supported,
+        capabilities: { tools: {}, ...(!checkout && { resources: {}, prompts: {} }) }, instructions } }
       : await handler({ id, method, params }, true);
     if (!reply?.result) return reply;
-    const cache = method === "tools/list" || method === "server/discover"
+    const cache = ["tools/list", "server/discover", "resources/list", "resources/templates/list", "prompts/list"].includes(method)
       ? { ttlMs: 300000, cacheScope: "public" } : {};
     const result = { ...reply.result, ...cache, resultType: "complete",
       _meta: { ...reply.result._meta, "io.modelcontextprotocol/serverInfo": serverInfo } };
@@ -1096,12 +1207,27 @@ export function createSession(request = fetch, { stateless = false } = {}) {
       ready = true;
       return reply({
         protocolVersion: (stateless ? httpVersions.slice(1) : versions).includes(params.protocolVersion) ? params.protocolVersion : versions[0],
-        capabilities: { tools: { listChanged: false } },
+        capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false }, prompts: { listChanged: false } },
         serverInfo: readInfo, instructions: readInstructions,
       });
     }
     if (method === "ping") return reply({});
     if (!ready && !modern) return failure(id, -32002, "Initialize first");
+    if (["resources/list", "resources/templates/list", "prompts/list"].includes(method)) {
+      if (params.cursor !== undefined) return failure(id, -32602, "No further pages");
+      if (method === "prompts/list") return reply({ prompts: companyPrompts });
+      return reply(method === "resources/list" ? { resources: [companyResource] } : { resourceTemplates: [] });
+    }
+    if (method === "resources/read") {
+      if (typeof params.uri !== "string") return failure(id, -32602, "Expected a resource URI");
+      if (params.uri !== companyResource.uri) return failure(id, modern ? -32602 : -32002, "Resource not found");
+      return reply({ contents: [{ uri: companyResource.uri, mimeType: companyResource.mimeType, text: companyDirectory }] });
+    }
+    if (method === "prompts/get") {
+      const text = companyPrompt(params.name, params.arguments === undefined ? {} : params.arguments);
+      if (!text) return failure(id, -32602, "Use a listed prompt and its exact arguments");
+      return reply({ messages: [{ role: "user", content: { type: "text", text } }] });
+    }
     if (method === "tools/list") return reply({ tools });
     if (method !== "tools/call") return failure(id, -32601, "Method not found");
     const spec = tools.find(tool => tool.name === params.name);
@@ -1119,11 +1245,11 @@ export function createSession(request = fetch, { stateless = false } = {}) {
         args.question = "How did consolidated " + term + " change year over year?";
       }
       if (args.code !== undefined && [ir, filing, guidance].includes(args.product)) {
-        args.code = tokyoIssuer(args.code);
+        args.code = researchIssuer(args.code);
       }
       if (Array.isArray(args.codes) && (action === "watchlist" || action === "screen" || args.product === announcements ||
           (action === "quote" && args.product === filing))) {
-        args.codes = args.codes.map(tokyoIssuer);
+        args.codes = args.codes.map(researchIssuer);
       }
       const data = await lookup(action, args, request, metric);
       if (summaryOnly) {
