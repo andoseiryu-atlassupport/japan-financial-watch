@@ -91,7 +91,7 @@ Use the [read-only MCP endpoint](https://x402-boj-macro-snapshot.vercel.app/mcp)
 Install the read-only extension from this repository. Review the permissions when prompted.
 
 ```sh
-gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.20.0
+gemini extensions install https://github.com/andoseiryu-atlassupport/japan-financial-watch --ref v1.21.0
 gemini mcp list
 ```
 
@@ -162,7 +162,7 @@ For a coverage and price summary with no checkout actions, use the free [researc
 
 ### Optional local client for operators
 
-Use Node.js 22 or newer. Review the source and dependencies of [v1.20.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.20.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.20.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
+Use Node.js 22 or newer. Review the source and dependencies of [v1.21.0](https://github.com/andoseiryu-atlassupport/japan-financial-watch/tree/v1.21.0) in an isolated environment without credentials. Download `japan-financial-watch.tgz` from the [versioned release](https://github.com/andoseiryu-atlassupport/japan-financial-watch/releases/tag/v1.21.0). Check the SHA-256 with `sha256sum japan-financial-watch.tgz` or `Get-FileHash japan-financial-watch.tgz`. Compare it to the digest of that asset on the trusted GitHub release. Stop if it is missing or differs. A checksum alone does not establish that the code is safe. Approve the reviewed files and dependency versions before using them in a separate buyer environment.
 
 Install only the verified local archive. The examples use a local executable and require no credentials for a free check.
 
@@ -179,10 +179,14 @@ Each command returns JSON. Keep signing credentials out of agents, installation 
 
 ## Compare Japan’s five trading houses | 五大商社
 
+For a free estimate, call `japan_finance_watchlist` with `{"summaryOnly":true,"codes":["8001","8002","8031","8053","8058"],"kind":"interim"}`. The summary shows each company's aliases and the cost of a single cited figure where available. For that option, check `entries[].singleFigure.metrics`, then check the question with the matching code and document ID. The single-figure release ID comes from that question's status.
+
+For a full comparison, check that `combined.codes` and the fiscal periods match your request. Pin `combinedReleaseId` as `releaseId` in the estimate below if you already have the watchlist summary. Keep `summaryOnly` enabled for a response without links or wallet actions.
+
 Check [ITOCHU, Marubeni, Mitsui & Co., Sumitomo Corporation and Mitsubishi Corporation](https://x402-boj-macro-snapshot.vercel.app/api/jp-data/disclosure-watchlist?codes=8001,8002,8031,8053,8058&kind=interim) for free. Verify the reporting dates for all five companies. To estimate one combined purchase with `japan_finance_quote`, use the following input.
 
 ```json
-{"product":"disclosure-diff","codes":["8001","8002","8031","8053","8058"],"kind":"interim"}
+{"summaryOnly":true,"product":"disclosure-diff","codes":["8001","8002","8031","8053","8058"],"kind":"interim"}
 ```
 
 A combined purchase of five filings costs 1.00 USDC. When `netIncomeComparison.included` is true, the purchased report ranks companies by year-over-year change in consolidated profit attributable to owners of the parent, in yen. Each `data.netIncomeComparison.rows[].metricRef` is a JSON Pointer to the source metric. If you need just one figure, check the less expensive `japan-ir-evidence` option first.

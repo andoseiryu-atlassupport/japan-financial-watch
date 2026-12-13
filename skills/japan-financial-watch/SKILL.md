@@ -1,6 +1,6 @@
 ---
 name: japan-financial-watch
-description: Check Japanese financial data coverage and unsigned prices with a preconfigured, read-only MCP connection. Screen EDINET filings, check earnings PDFs, guidance revisions, GDP, CPI, JGBs, FX reserves and bank dates. 日本株の決算資料、増収営業減益、半期報告書、業績予想、経済指標、銀行営業日の無料検索と見積もり。
+description: Check Japanese earnings PDF coverage, compare EDINET filing options and estimate USDC prices with read-only MCP. Also covers guidance, GDP, CPI, JGBs, FX reserves and bank dates. 日本株の決算資料、五大商社の半期報告書、増収営業減益・最終減益、業績予想、経済指標、銀行営業日の無料検索と見積もり。
 metadata:
   category: finance
   tags: "japan, financial-data, earnings, edinet, macroeconomics, x402"
@@ -22,10 +22,14 @@ Use the buyer's existing, trusted read-only Japan Financial Watch MCP connection
 For Japan’s five trading houses (五大商社), check the interim EDINET filings with `japan_finance_watchlist` and these arguments.
 
 ```json
-{"codes":["8001","8002","8031","8053","8058"],"kind":"interim"}
+{"summaryOnly":true,"codes":["8001","8002","8031","8053","8058"],"kind":"interim"}
 ```
 
-Review the selected dates, common metrics and total cost. If the user wants one consolidated figure, check the lower-cost single-figure route. A combined quote may include a ranking by the year-over-year change in profit attributable to owners of the parent, in yen. Only the paid report contains the actual changes.
+Confirm the codes, dates and common metrics. Use `entries[].aliases` to identify the companies. Match the estimate to the request.
+
+- For one figure, check the requested entry's `singleFigure.metrics` and `unitPriceUSDC`. If covered, call `japan_finance_status` with `summaryOnly: true`, product `japan-ir-evidence`, the code, the entry's docId, the period end month and one question. Use that answer's release ID for a quote. The full filing has a different ID.
+- For a full comparison of the selected companies, check `complete`, `sameReportingPeriod` and `combined`. Call `japan_finance_quote` with `summaryOnly: true`, the product, codes and kind from `combined`, and `releaseId` set to `combinedReleaseId`. Check the amount and ID. Only describe a yen-change ranking when `netIncomeComparison.included` is true. The free estimate contains no ranking values.
+- If a filing or metric is missing, report the gap. Keep a partial total separate from a combined quote. Prices for the two options are alternatives.
 
 Use `japan_finance_screen` for year-over-year revenue growth and falling operating profit (増収営業減益). Use the exact requested reporting period.
 

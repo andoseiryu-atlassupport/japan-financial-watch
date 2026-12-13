@@ -950,12 +950,27 @@ function summaryFor(action, args, data) {
       }
     }
     if (!plan) return { ...summary, comparison: null };
-    if (data.combinedQuote) summary.combinedReleaseId = data.combinedQuote.arguments.releaseId;
+    // Only use locally validated comparison terms. Preserve combinedReleaseId
+    // for existing callers. Neither selection includes a checkout action.
+    if (data.combinedQuote) {
+      const { arguments: selection, payments, totalUSDC, operatingMarginComparison, netIncomeComparison } = data.combinedQuote;
+      summary.combinedReleaseId = selection.releaseId;
+      summary.combined = { product: filing, codes: selection.codes, kind: selection.kind, payments, totalUSDC,
+        ...(operatingMarginComparison && { operatingMarginComparison }),
+        ...(netIncomeComparison && { netIncomeComparison }) };
+    }
+    const byCode = new Map(data.singleFigures.map(figure => [figure.arguments.code, figure]));
     return { ...summary, complete: plan.complete, unavailableCodes: plan.unavailableCodes,
       sameReportingPeriod: plan.sameReportingPeriod, commonMetrics: plan.commonMetrics,
       totalUSDC: plan.totalUSDC, network, entries: plan.entries.map(item => {
         const { code, kind, periodStart, periodEnd, asOf, docId, comparison, availableMetrics, releaseId } = item;
-        return { code, kind, periodStart, periodEnd, asOf, docId, comparison, availableMetrics, releaseId };
+        const aliases = issuerAliases.get(code);
+        const figure = byCode.get(code);
+        const supported = figure && figure.arguments.docId === docId && figure.arguments.period === periodEnd.slice(0, 7);
+        return { code, ...(aliases && { aliases: [...aliases] }), kind, periodStart, periodEnd, asOf, docId, comparison,
+          availableMetrics, releaseId, ...(supported && { singleFigure: {
+            product: ir, metrics: figure.metrics, unitPriceUSDC: figure.releasePrice.amount,
+          } }) };
       }) };
   }
   const { product, code, series, date, days, docId, codes, kind } = args;
@@ -1000,7 +1015,7 @@ const failure = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, mes
 export const modernVersion = "2026-07-28";
 export const httpVersions = [modernVersion, ...versions.slice(0, 3)];
 export const versionField = "io.modelcontextprotocol/protocolVersion";
-const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.20.0" };
+const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.21.0" };
 const readInstructions = "Read-only Japan financial data previews and unsigned quotes. Never provide credentials or payment signatures.";
 
 export function withDiscovery(handler, serverInfo, instructions, { http = true, checkout = false } = {}) {
