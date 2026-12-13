@@ -38,8 +38,9 @@ const bojNames = new Map([[daily, "Japan Overnight Call Rate (TONA)"], [monthly,
 const codes = ["6098", "6758", "6857", "6902", "7203", "7267", "7974", "8001", "8035", "9432"];
 // Sales and operating income for ten issuers stay on issuer PDFs. For these other
 // companies only a filing in the EDINET pilot can answer a one-figure query.
-export const filingOnlyCodes = Object.freeze(["2371", "285A", "4194", "4568", "5334", "6146", "6532",
-  "6535", "6622", "6701", "6702", "6778", "6861", "7259", "9022", "9602", "9715"]);
+export const filingOnlyCodes = Object.freeze(["2371", "285A", "4194", "4568", "5334", "6146", "6501", "6532",
+  "6535", "6622", "6701", "6702", "6778", "6861", "7011", "7259",
+  "8002", "8031", "8053", "8058", "9022", "9602", "9715", "9984"]);
 export const tokyoTickerPattern = "^(?:(?:TSE:|JPX:)[0-9][0-9A-Z]{3}|[0-9][0-9A-Z]{3}(?:\\.T)?)$";
 const symbol = new RegExp(tokyoTickerPattern);
 export function tokyoCode(input) {
@@ -62,6 +63,7 @@ for (const [code, names] of Object.entries({
   "5334": ["niterra", "日本特殊陶業", "niterra co., ltd."],
   "6098": ["recruit", "リクルート", "recruit holdings co., ltd.", "recruit holdings", "リクルートホールディングス"],
   "6146": ["disco", "ディスコ", "disco corporation"],
+  "6501": ["hitachi", "日立製作所", "日立", "株式会社日立製作所", "hitachi, ltd.", "hitachi ltd."],
   "6532": ["baycurrent", "ベイカレント", "baycurrent, inc."],
   "6535": ["i-mobile", "アイモバイル", "i-mobile co.,ltd."],
   "6622": ["daihen", "ダイヘン", "daihen corporation"],
@@ -72,16 +74,22 @@ for (const [code, names] of Object.entries({
   "6857": ["advantest", "アドバンテスト", "advantest corporation", "株式会社アドバンテスト"],
   "6861": ["keyence", "キーエンス", "keyence corporation"],
   "6902": ["denso", "デンソー", "denso corporation", "株式会社デンソー"],
+  "7011": ["mitsubishi heavy industries", "三菱重工業", "三菱重工", "mhi", "三菱重工業株式会社", "mitsubishi heavy industries, ltd."],
   "7203": ["toyota", "トヨタ", "トヨタ自動車", "toyota motor corporation", "toyota motor", "トヨタ自動車株式会社"],
   "7259": ["aisin", "アイシン", "aisin corporation"],
   "7267": ["honda", "ホンダ", "本田技研工業", "honda motor co., ltd.", "honda motor", "本田技研工業株式会社"],
   "7974": ["nintendo", "任天堂", "nintendo co., ltd.", "任天堂株式会社"],
-  "8001": ["itochu", "伊藤忠商事", "itochu corporation", "伊藤忠"],
+  "8001": ["itochu", "伊藤忠商事", "itochu corporation", "伊藤忠", "伊藤忠商事株式会社"],
+  "8002": ["marubeni", "丸紅", "marubeni corporation", "丸紅株式会社"],
+  "8031": ["mitsui & co.", "三井物産", "mitsui & co", "mitsui & co., ltd.", "mitsui and co", "mitsui and co.", "三井物産株式会社"],
   "8035": ["tokyo electron", "東京エレクトロン", "tokyo electron limited", "東京エレクトロン株式会社"],
+  "8053": ["sumitomo corporation", "住友商事", "sumitomo corp", "sumitomo corp.", "住友商事株式会社"],
+  "8058": ["mitsubishi corporation", "三菱商事", "mitsubishi corp", "mitsubishi corp.", "三菱商事株式会社"],
   "9022": ["jr central", "jr東海", "東海旅客鉄道", "central japan railway company"],
   "9432": ["ntt", "ntt, inc.", "ntt株式会社"],
   "9602": ["toho", "東宝", "toho co.,ltd."],
   "9715": ["transcosmos", "トランスコスモス", "transcosmos inc."],
+  "9984": ["softbank group", "ソフトバンクグループ", "softbank group corp.", "softbank group corp", "ソフトバンクグループ株式会社", "sbg"],
 })) {
   issuerAliases.set(code, [names[0], names.find(name => /[ぁ-んァ-ヶ一-龠]/.test(name))].filter(Boolean));
   for (const name of names) {
@@ -214,6 +222,11 @@ function quoteOutput(products) {
       purchaseUrl: { type: "string", description: "Exact GET resource for a separate wallet, omitted in summary mode." },
       walletOptions: { type: "object", required: ["requiresBuyerApproval", "chooseOne"],
         properties: { requiresBuyerApproval: { type: "boolean", const: true }, chooseOne: { type: "boolean", const: true } } },
+      netIncomeComparison: { type: "object", description: "Year-over-year change in profit attributable to owners, ranked in yen. Only on eligible combined EDINET quotes.",
+        required: ["included", "additionalUSDC", "previousPeriodStart", "previousPeriodEnd", "order"],
+        properties: { included: { type: "boolean", const: true }, additionalUSDC: { type: "string", const: "0" },
+          order: { type: "string", const: "yen_change_desc" },
+          previousPeriodStart: { type: "string", pattern: datePattern.source }, previousPeriodEnd: { type: "string", pattern: datePattern.source } } },
       operatingMarginComparison: { type: "object", description: "Only on eligible combined EDINET quotes. No extra fee.",
         required: ["included", "additionalUSDC", "previousPeriodStart", "previousPeriodEnd"],
         properties: { included: { type: "boolean", const: true }, additionalUSDC: { type: "string", const: "0" },
@@ -248,7 +261,7 @@ const tools = [
   }),
   {
     name: "japan_finance_watchlist",
-    description: "Compare Japanese stocks using EDINET filings (有価証券報告書・半期報告書). Check 1–10 codes for free. For 2–10 comparable reports, japan_finance_quote accepts codes and kind for a single payment. See reporting periods, available earnings metrics, filing IDs and total Base USDC cost before buying. For a single figure use japan_finance_status with product japan-ir-evidence, code, docId and a question. This tool cannot pay.",
+    description: "Compare Japanese stocks using EDINET filings (有価証券報告書・半期報告書). Check 1–10 codes for free. For Japan’s five trading houses (五大商社) use 8001, 8002, 8031, 8053 and 8058 with kind interim. For 2–10 comparable reports, japan_finance_quote accepts codes and kind for a single payment. See reporting periods, available earnings metrics, filing IDs and total Base USDC cost before buying. For a single figure use japan_finance_status with product japan-ir-evidence, code, docId and a question. This tool cannot pay.",
     inputSchema: { type: "object", properties: {
       codes: { type: "array", items: issuerField, minItems: 1, maxItems: maxFilings,
         uniqueItems: true, description: "Tokyo tickers or covered names such as Toyota, Honda and デンソー. Resolved codes appear in request URLs." },
@@ -362,7 +375,7 @@ export function queryFor(action, args) {
     params.set("codes", [...selected].sort().join(","));
   }
   if (product === ir) {
-    if (action === "status" && Object.keys(args).length === 1) return new URLSearchParams({ browse: "issuers" });
+    if (action === "status" && Object.keys(args).length === 1) return new URLSearchParams({ browse: "all" });
     if (docId !== undefined) {
       validate("EDINET figures require a code, filing ID and valid reporting month.", typeof code === "string" && filingCode.test(code)
         && /^S[A-Z0-9]{7}$/.test(docId) && filingPeriod.test(period));
@@ -512,20 +525,26 @@ function combinedFiling(plan, order) {
     && releases.every((row, i) => order.releases[i]?.releaseId === row.releaseId && order.releases[i].code === row.code)
     && Array.isArray(order.commonMetrics) && order.commonMetrics.length === plan.commonMetrics.length
     && plan.commonMetrics.every(key => order.commonMetrics.includes(key)));
-  let operatingMarginComparison;
-  if (order.operatingMarginComparison !== undefined) {
-    const comparison = order.operatingMarginComparison;
+  function comparisonTerms(comparison, requiredMetrics) {
+    if (comparison === undefined) return;
     const { previousPeriodStart, previousPeriodEnd } = comparison ?? {};
     const prior = (date, current) => reportDay(date) && reportDay(current)
       && Math.abs((Date.parse(current) - Date.parse(date)) / 86400000 - 365) <= 7;
     check(comparison?.included === true && comparison.additionalUSDC === "0"
-      && plan.commonMetrics.includes("operatingProfit") && plan.commonMetrics.includes("revenue")
+      && requiredMetrics.every(metric => plan.commonMetrics.includes(metric))
       && prior(previousPeriodStart, periodStart) && prior(previousPeriodEnd, periodEnd)
       && previousPeriodStart <= previousPeriodEnd);
-    operatingMarginComparison = { included: true, additionalUSDC: "0", previousPeriodStart, previousPeriodEnd };
+    return { included: true, additionalUSDC: "0", previousPeriodStart, previousPeriodEnd };
+  }
+  const operatingMarginComparison = comparisonTerms(order.operatingMarginComparison, ["operatingProfit", "revenue"]);
+  const netIncomeComparison = comparisonTerms(order.netIncomeComparison, ["profitAttributableToOwners"]);
+  if (netIncomeComparison) {
+    check(order.netIncomeComparison.order === "yen_change_desc");
+    netIncomeComparison.order = "yen_change_desc";
   }
   return { product: filing, mode: "combined", kind, codes, periodStart, periodEnd, releaseId,
     ...(operatingMarginComparison && { operatingMarginComparison }),
+    ...(netIncomeComparison && { netIncomeComparison }),
     filings: plan.entries.map(({ code, docId, releaseId }) => ({ code, docId, releaseId })),
     commonMetrics: plan.commonMetrics, quantity: codes.length, payments: 1, requiresBuyerApproval: true,
     statusUrl, purchaseUrl, releasePrice: { currency: "USDC", network, amount: plan.totalUSDC } };
@@ -538,6 +557,7 @@ function combinedQuoteFor(plan, order) {
   return { tool: "japan_finance_quote", arguments: { product, codes, kind, releaseId },
     totalUSDC: plan.totalUSDC, payments: 1, paymentMade: false,
     ...(combined.operatingMarginComparison && { operatingMarginComparison: combined.operatingMarginComparison }),
+    ...(combined.netIncomeComparison && { netIncomeComparison: combined.netIncomeComparison }),
     note: "Free check for a single payment covering the selected filings. Choose only one route. Already purchased filings are not credited." };
 }
 
@@ -861,7 +881,8 @@ async function walletQuote(args, result, get, combinedPlan) {
   if (combinedPlan) {
     const confirmed = combinedFiling(combinedPlan, body);
     check(confirmed?.releaseId === result.releaseId && body.purchaseMode === "pinned" && !body.priceTrial
-      && JSON.stringify(confirmed.operatingMarginComparison) === JSON.stringify(result.operatingMarginComparison));
+      && JSON.stringify(confirmed.operatingMarginComparison) === JSON.stringify(result.operatingMarginComparison)
+      && JSON.stringify(confirmed.netIncomeComparison) === JSON.stringify(result.netIncomeComparison));
   }
   if (body.priceTrial) {
     const { endsAt, regularPriceUSDC } = body.priceTrial;
@@ -935,6 +956,7 @@ function summaryFor(action, args, data) {
     const { codes, mode, filings, periodStart, periodEnd, commonMetrics, payments, quantity } = data;
     Object.assign(result, { codes, mode, filings, periodStart, periodEnd, commonMetrics, payments, quantity });
     if (data.operatingMarginComparison) result.operatingMarginComparison = data.operatingMarginComparison;
+    if (data.netIncomeComparison) result.netIncomeComparison = data.netIncomeComparison;
   }
   if (product === ir) {
     check(data.code === code && reportDay(data.periodEnd) && data.period === data.periodEnd.slice(0, 7)
@@ -961,7 +983,7 @@ const failure = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, mes
 export const modernVersion = "2026-07-28";
 export const httpVersions = [modernVersion, ...versions.slice(0, 3)];
 export const versionField = "io.modelcontextprotocol/protocolVersion";
-const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.17.0" };
+const readInfo = { name: "japan-finance-mcp", title: "Japan Financial Watch", version: "1.18.0" };
 const readInstructions = "Read-only Japan financial data previews and unsigned quotes. Never provide credentials or payment signatures.";
 
 export function withDiscovery(handler, serverInfo, instructions, { http = true, checkout = false } = {}) {

@@ -19,6 +19,14 @@ Use the buyer's existing, trusted read-only Japan Financial Watch MCP connection
 
 ## Find and compare filings
 
+For Japan’s five trading houses (五大商社), check the interim EDINET filings with `japan_finance_watchlist` and these arguments.
+
+```json
+{"codes":["8001","8002","8031","8053","8058"],"kind":"interim"}
+```
+
+Review the selected dates, common metrics and total cost. If the user wants one consolidated figure, check the lower-cost single-figure route. A combined quote may include a ranking by the year-over-year change in profit attributable to owners of the parent, in yen. Only the paid report contains the actual changes.
+
 Use `japan_finance_screen` for year-over-year revenue growth and falling operating profit (増収営業減益). Use the exact requested reporting period.
 
 ```json
